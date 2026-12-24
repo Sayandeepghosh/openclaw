@@ -1,11 +1,26 @@
-import type { CodexDynamicToolCallResponse } from "./protocol.js";
+import { estimateBase64DecodedBytes, MAX_AUDIO_BYTES } from "openclaw/plugin-sdk/media-runtime";
+import type {
+  CodexDynamicToolCallOutputContentItem,
+  CodexDynamicToolCallResponse,
+  CodexUserInput,
+} from "./protocol.js";
 
 type Clip = { data: Buffer; mimeType: "audio/wav" | "audio/mpeg" };
 export type ReadAudioStore = ReturnType<typeof createReadAudioStore>;
 
 export function createReadAudioStore() {
   const clips = new WeakMap<object, Clip>();
+  let remaining = MAX_AUDIO_BYTES;
+  let verify: (() => Promise<void>) | undefined;
   return {
+    start(input: readonly CodexUserInput[], verifyDestination: () => Promise<void>) {
+      verify = verifyDestination;
+      for (const part of input) {
+        if (part.type === "audio") {
+          remaining -= estimateBase64DecodedBytes(part.url.slice(part.url.indexOf(",") + 1));
+        }
+      }
+    },
     capture: (clip: Clip) => {
       const marker = Object.freeze({
         type: "text" as const,
@@ -24,12 +39,32 @@ export function createReadAudioStore() {
         clips.set(response, clip);
       }
     },
-    consume: (response: CodexDynamicToolCallResponse) => {
+    consume: async (
+      response: CodexDynamicToolCallResponse,
+    ): Promise<CodexDynamicToolCallOutputContentItem | undefined> => {
       const clip = clips.get(response);
       if (!clip || !response.success) {
         return undefined;
       }
       clips.delete(response);
+      try {
+        if (!verify) {
+          throw new Error("Recording destination unavailable");
+        }
+        await verify();
+      } catch {
+        return {
+          type: "inputText" as const,
+          text: "Audio omitted: unable to verify the recording destination or model.",
+        };
+      }
+      if (clip.data.length > remaining) {
+        return {
+          type: "inputText" as const,
+          text: "Audio omitted: recording limit reached. Read a shorter clip in a new turn.",
+        };
+      }
+      remaining -= clip.data.length;
       return {
         type: "inputAudio" as const,
         audioUrl: `data:${clip.mimeType};base64,${clip.data.toString("base64")}`,

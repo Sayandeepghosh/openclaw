@@ -1,4 +1,6 @@
+import fs from "node:fs/promises";
 import path from "node:path";
+import { createOpenClawCodingTools } from "openclaw/plugin-sdk/agent-harness";
 import {
   AgentHarnessPreflightError,
   type HarnessContextEngine as ContextEngine,
@@ -15,6 +17,11 @@ import {
   hasCodexAppServerLiveThread,
   isCodexAppServerLiveThreadClaimed,
 } from "./client-runtime.js";
+import { createDynamicToolCall } from "./dynamic-tools.test-support.js";
+import {
+  createCodexTestHostCapabilities,
+  setCodexTestToolFactory,
+} from "./host-capability.test-support.js";
 import { ownCodexInferenceClient } from "./inference-routing.js";
 import { createModelFixture } from "./model-fixture.test-support.js";
 import { codexNativeSubagentMonitorRuntime } from "./native-subagent-monitor.js";
@@ -27,6 +34,7 @@ import {
   createTestParams,
   createStartedThreadHarness,
   runCodexAppServerAttempt,
+  setCodexTestModelSupportsTools,
   setupRunAttemptTestHooks,
   tempDir,
   threadStartResult,
@@ -581,6 +589,9 @@ it.each([
   "approved",
   "resume-text-only",
   "resume-approved",
+  "read-approved",
+  "read-switched",
+  "ultrafast-read",
   "resume-switched",
   "resume-different-user",
   "resume-catalog-text",
@@ -624,6 +635,7 @@ it.each([
     params.sandbox = createSandboxContext({});
   }
   const platform = scenario.startsWith("key-") || scenario.endsWith("owned-key");
+  const localRead = scenario.startsWith("read-") || scenario === "ultrafast-read";
   const textOnly = scenario.endsWith("text-only");
   const api = platform ? "openai-responses" : "openai-chatgpt-responses";
   params.provider = "openai";
@@ -690,11 +702,25 @@ it.each([
       model: resumeCatalog ? "previous-model" : native.model,
       modelProvider: native.modelProvider,
     });
-  } else if (!textOnly) {
+  } else if (!textOnly && !localRead) {
     params.hostCapabilities = {
       ...params.hostCapabilities,
       prepareInputAudio: async () => [{ mimeType: "audio/wav", data: "UklGRg==" }],
     };
+  }
+  const file = path.join(params.workspaceDir, "clip.wav");
+  const wav = Buffer.from(
+    "524946462800000057415645666d74201000000001000100803e0000007d000002001000646174610400000001000200",
+    "hex",
+  );
+  if (localRead) {
+    await fs.mkdir(params.workspaceDir, { recursive: true });
+    await fs.writeFile(file, wav);
+    params.hostCapabilities = createCodexTestHostCapabilities({ readAudio: true });
+    setCodexTestModelSupportsTools(params, true);
+    setCodexTestToolFactory(params, (options) =>
+      createOpenClawCodingTools(options).filter((tool) => tool.name === "read"),
+    );
   }
   let reads = 0;
   const harness = createStartedThreadHarness(
@@ -810,6 +836,21 @@ it.each([
   });
   await Promise.race([run.catch(() => undefined), harness.waitForMethod("turn/start")]);
   const turns = harness.requests.filter(({ method }) => method === "turn/start");
+  if (localRead) {
+    const reply = await harness.handleServerRequest({
+      id: "read",
+      method: "item/tool/call",
+      params: createDynamicToolCall("read", { path: file }),
+    });
+    expect(reply).toEqual({
+      success: true,
+      contentItems: [
+        scenario === "read-approved"
+          ? { type: "inputAudio", audioUrl: `data:audio/wav;base64,${wav.toString("base64")}` }
+          : { type: "inputText", text: expect.stringContaining("Audio omitted") },
+      ],
+    });
+  }
   if (turns.length) {
     await harness.completeTurn({ threadId: "thread-1", turnId: "turn-1" });
   }
@@ -843,6 +884,8 @@ it.each([
     expect(requestsFor(harness, "model/list")).toHaveLength(1);
     expect(turns).toHaveLength(0);
     await expect(run).rejects.toThrow("audio input");
+  } else if (localRead) {
+    await expect(run).resolves.toMatchObject({ terminal: { kind: "ok" } });
   } else if (textOnly) {
     await expect(run).resolves.toMatchObject({ terminal: { kind: "ok" } });
     expect(harness.requests.some(({ method }) => method === "account/read")).toBe(false);

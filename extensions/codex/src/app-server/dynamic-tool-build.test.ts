@@ -180,6 +180,26 @@ it.each<[string, string | undefined, string | undefined, string | undefined, boo
   },
 );
 
+it("omits unverified recordings and counts submitted and parallel audio against one Codex turn", async () => {
+  const store = createReadAudioStore();
+  const read = (size: number) => {
+    const response = { success: true, contentItems: [] };
+    store.accept(store.capture({ data: Buffer.alloc(size), mimeType: "audio/wav" }), response);
+    return store.consume(response);
+  };
+  store.start(
+    [{ type: "audio", url: "data:audio/wav;base64,UklGRg==" }],
+    vi.fn().mockRejectedValueOnce(new Error("account changed")).mockResolvedValue(undefined),
+  );
+  expect(await read(4)).toMatchObject({
+    type: "inputText",
+    text: expect.stringContaining("destination"),
+  });
+  const [first, second] = await Promise.all([read(16 * 1024 * 1024 - 4), read(1)]);
+  expect(first?.type).toBe("inputAudio");
+  expect(second).toMatchObject({ type: "inputText", text: expect.stringContaining("limit") });
+});
+
 it("delivers a native read clip once without exposing audio to middleware or accepting a replacement", async () => {
   const wav = Buffer.from(
     "524946462800000057415645666d74201000000001000100803e0000007d000002001000646174610400000001000200",
@@ -202,15 +222,16 @@ it("delivers a native read clip once without exposing audio to middleware or acc
   expect(response.contentItems).toEqual([
     { type: "inputText", text: expect.stringContaining("audio/wav") },
   ]);
-  expect(bridge.consumeReadAudio?.(response)).toEqual({
+  bridge.readAudio?.start([], async () => {});
+  expect(await bridge.readAudio?.consume(response)).toEqual({
     type: "inputAudio",
     audioUrl: `data:audio/wav;base64,${wav.toString("base64")}`,
   });
-  expect(bridge.consumeReadAudio?.(response)).toBeUndefined();
+  expect(await bridge.readAudio?.consume(response)).toBeUndefined();
   const replaced = await bridge.handleToolCall(
     createDynamicToolCall("read", { path: file }, "second"),
   );
-  expect(bridge.consumeReadAudio?.(replaced)).toBeUndefined();
+  expect(await bridge.readAudio?.consume(replaced)).toBeUndefined();
   expect(observed).toHaveLength(2);
   expect(JSON.stringify([observed, response, replaced])).not.toContain(wav.toString("base64"));
 });

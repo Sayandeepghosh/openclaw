@@ -118,7 +118,7 @@ type CodexToolResultHookContext = Pick<
 >;
 
 export type CodexDynamicToolBridge = {
-  consumeReadAudio?: import("./read-audio.js").ReadAudioStore["consume"];
+  readAudio?: import("./read-audio.js").ReadAudioStore;
   availableTools: AnyAgentTool[];
   callableTools: AnyAgentTool[];
   availableSpecs: CodexDynamicToolSpec[];
@@ -273,7 +273,7 @@ export function createCodexDynamicToolBridge(params: {
   const resolveAutomationsToolsAllow = createCodexAutomationsToolsAllowResolver(specs);
   let readRemoteWorkspaceFile: RemoteWorkspaceFileReader | undefined;
   return {
-    consumeReadAudio: params.readAudio?.consume,
+    readAudio: params.readAudio,
     availableTools: availableTools.map((entry) => entry.tool),
     callableTools: availableTools
       .map((entry) => entry.tool)
