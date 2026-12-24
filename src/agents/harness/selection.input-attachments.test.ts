@@ -322,6 +322,23 @@ it("hands Codex a validated recording only on the approved model and profile", a
   ).rejects.toMatchObject({ name: "AgentHarnessPreflightError" });
   expect(nativeStart).not.toHaveBeenCalled();
   const selected = { ...params, authProfileId: profileId };
+  for (const enabled of [false, true]) {
+    nativeStart.mockImplementationOnce(async (request) => {
+      expect(request.hostCapabilities?.prepareInputAudio).toBeUndefined();
+      expect(request.hostCapabilities?.readAudio).toBe(enabled ? true : undefined);
+      return makeEmbeddedRunnerAttempt({ agentHarnessId: "codex" });
+    });
+    await runAgentHarnessAttempt({
+      ...selected,
+      media: undefined,
+      userTurnTranscriptRecorder: undefined,
+      config: {
+        ...selected.config,
+        gateway: { controlUi: { experimental: { audioRecordings: enabled } } },
+      },
+    });
+  }
+  nativeStart.mockClear();
   await runAgentHarnessAttempt(selected);
   await runAgentHarnessAttempt({ ...selected, skipPreparedUserTurnMessage: false });
   recorder.markSentToProvider?.();

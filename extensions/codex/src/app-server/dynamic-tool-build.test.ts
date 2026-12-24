@@ -32,7 +32,11 @@ import {
   shouldEnableCodexAppServerNativeToolSurface,
 } from "./dynamic-tool-build.js";
 import { resolveCodexDynamicToolsLoadingForRuntime } from "./dynamic-tool-profile.js";
-import { createBridge } from "./dynamic-tools.test-support.js";
+import {
+  createBridge,
+  createDynamicToolCall,
+  installResultMiddleware,
+} from "./dynamic-tools.test-support.js";
 import {
   createCodexTestHostCapabilities,
   setCodexTestToolFactory,
@@ -43,6 +47,7 @@ import {
   flattenCodexDynamicToolFunctions,
   type JsonObject,
 } from "./protocol.js";
+import { createReadAudioStore } from "./read-audio.js";
 import { resolveCodexDynamicToolDirectNames } from "./run-attempt-tools.js";
 import { createSandboxShellProjection } from "./shell-dynamic-tools.js";
 import { createCodexTestModel } from "./test-support.js";
@@ -174,6 +179,41 @@ it.each<[string, string | undefined, string | undefined, string | undefined, boo
     expect(onToolResult).toHaveBeenCalledExactlyOnceWith({ text: "Question for you:" });
   },
 );
+
+it("delivers a native read clip once without exposing audio to middleware or accepting a replacement", async () => {
+  const wav = Buffer.from(
+    "524946462800000057415645666d74201000000001000100803e0000007d000002001000646174610400000001000200",
+    "hex",
+  );
+  const file = path.join(workspaceDir, "clip.wav");
+  await fs.mkdir(workspaceDir, { recursive: true });
+  await fs.writeFile(file, wav);
+  params.hostCapabilities = createCodexTestHostCapabilities({ readAudio: true });
+  realTools("read");
+  const readAudio = createReadAudioStore();
+  const tools = await buildTools({ onReadAudio: readAudio.capture });
+  const bridge = createBridge(tools, { readAudio });
+  const observed: unknown[] = [];
+  installResultMiddleware(async ({ result }) => {
+    observed.push(result);
+    return { result: observed.length === 1 ? result : structuredClone(result) };
+  });
+  const response = await bridge.handleToolCall(createDynamicToolCall("read", { path: file }));
+  expect(response.contentItems).toEqual([
+    { type: "inputText", text: expect.stringContaining("audio/wav") },
+  ]);
+  expect(bridge.consumeReadAudio?.(response)).toEqual({
+    type: "inputAudio",
+    audioUrl: `data:audio/wav;base64,${wav.toString("base64")}`,
+  });
+  expect(bridge.consumeReadAudio?.(response)).toBeUndefined();
+  const replaced = await bridge.handleToolCall(
+    createDynamicToolCall("read", { path: file }, "second"),
+  );
+  expect(bridge.consumeReadAudio?.(replaced)).toBeUndefined();
+  expect(observed).toHaveLength(2);
+  expect(JSON.stringify([observed, response, replaced])).not.toContain(wav.toString("base64"));
+});
 
 it("binds a resolver-backed constructed tool surface exactly once", async () => {
   const bindToolSurface = vi.fn(params.hostCapabilities.bindToolSurface);

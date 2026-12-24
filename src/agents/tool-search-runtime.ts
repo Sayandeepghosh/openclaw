@@ -29,6 +29,7 @@ import {
   setMcpCodeModeGuestResultFromAgentResult,
 } from "./mcp-content.js";
 import { captureAgentPluginRuntimeRefresh } from "./plugin-runtime-refresh.js";
+import { isReadAudioBlock } from "./read-audio.js";
 import type { AgentToolResult } from "./runtime/index.js";
 import {
   captureToolOutputSelection,
@@ -766,7 +767,7 @@ export class ToolSearchRuntime {
       if (delivery === "value") {
         let images: AgentToolResult<unknown>["content"] | undefined;
         for (const block of acceptedResult.content) {
-          if (block.type === "image") {
+          if (block.type === "image" || (block.type === "text" && isReadAudioBlock(block))) {
             (images ??= []).push(block);
           }
         }

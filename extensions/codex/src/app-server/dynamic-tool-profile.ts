@@ -94,6 +94,7 @@ export function resolveCodexDynamicToolsLoadingForRuntime(
 export function codexDynamicToolExclusions(
   config: Pick<CodexPluginConfig, "codexDynamicToolsExclude">,
   options: {
+    readAudio?: boolean;
     disabledNativeSurface?: { preserveShell: boolean };
   } = {},
 ): Set<string> {
@@ -108,6 +109,7 @@ export function codexDynamicToolExclusions(
       continue;
     }
     if (
+      (name === "read" && options.readAudio) ||
       (replacement === "workspace" && disabledNativeSurface) ||
       (replacement === "shell" && disabledNativeSurface?.preserveShell)
     ) {

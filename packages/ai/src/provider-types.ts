@@ -59,6 +59,7 @@ export type VideoContent = Omit<Llm.ImageContent, "type"> & { type: "video" };
 export type MediaContent = Llm.ImageContent | AudioContent | VideoContent;
 export type ModelInputContent = Llm.TextContent | MediaContent;
 export type ProviderUserMessage = Omit<Llm.UserMessage, "content"> & {
+  readAudio?: true;
   content: string | ModelInputContent[];
 };
 export type ProviderMessage =

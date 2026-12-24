@@ -44,6 +44,7 @@ import {
 import { supportsModelTools } from "../../model-tool-support.js";
 import { resolveNativeWebSearchRoute } from "../../native-web-search.js";
 import { getPreparedModelRuntimePolicyConfigReader } from "../../prepared-model-runtime-auth.js";
+import { createReadAudioReceiver } from "../../read-audio.js";
 import { recordAgentCleanupFailure, runOwnedAgentCleanup } from "../../run-cleanup-timeout.js";
 import { prepareRunSessionPermissionPolicy } from "../../session-permission-policy.js";
 import { resolveSessionPlacementComputer } from "../../session-placement-computer.js";
@@ -69,6 +70,7 @@ import { getGatewayToolCallerIdentity } from "../../tools/gateway-caller-context
 import { captureAgentWorkspaceReadiness } from "../../workspace-readiness.js";
 import { log } from "../logger.js";
 import { createAttemptNestedToolActivityState } from "./attempt-nested-tool-activity.js";
+import { resolveEmbeddedAttemptInput } from "./attempt-provider-input.js";
 import type { EmbeddedAttemptSetup } from "./attempt-setup.js";
 import { createShellCallAdmission } from "./attempt-shell-call.js";
 import { resolveAttemptSpawnWorkspaceDir } from "./attempt-thread-helpers.js";
@@ -285,6 +287,12 @@ export async function prepareEmbeddedAttemptToolBase(params: {
           resolvedWorkspace: params.setup.resolvedWorkspace,
         });
   const toolConfig = toolSearchRuntimeConfig && captureRuntimeConfig(toolSearchRuntimeConfig);
+  const audioEnabled = attempt.config?.gateway?.controlUi?.experimental?.audioRecordings === true;
+  const onReadAudio = createReadAudioReceiver(
+    params.runAbortController.signal,
+    audioEnabled,
+    audioEnabled && resolveEmbeddedAttemptInput(attempt)?.includes("audio"),
+  );
   const buildConversationContext = () => ({
     ...toolRunContext,
     requireExplicitMessageTarget,
@@ -442,6 +450,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
           : {}),
         sessionEventSteerNarrowed: () => sessionEventSteerEligibility.narrowed,
         ...buildConversationContext(),
+        onReadAudio,
         toolBindings: {
           ...attempt.toolBindings,
           knowledge_remember: knowledgeRememberCallKey,

@@ -159,6 +159,8 @@ default):
 - **Record audio** starts a clip. **Send** it while recording, stop to review it first, or press **Escape** to discard it.
 - If the model does not support audio, you get **Dictation** instead, which turns speech into text you can edit.
 
+This Labs setting also lets an audio-capable agent [read local recordings](/tools#listen-to-a-local-recording) by path. Dropping a file into chat works independently of the setting.
+
 The model gets the sound and your typed text, not the captions. Choose who creates captions
 in **Settings → Talk → Voice notes**. **Automatic** can use a local transcriber.
 

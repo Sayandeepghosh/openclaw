@@ -427,3 +427,47 @@ describe("direct provider context handoff", () => {
     expect(readFile).toHaveBeenCalledTimes(2);
   });
 });
+
+it("hands only the current attempt's accepted read to the audio provider after parallel replies", async () => {
+  const { createReadAudioReceiver, attachReadAudio } = await import("../../read-audio.js");
+  const { signal } = new AbortController();
+  expect(createReadAudioReceiver(signal, false, true)).toBeUndefined();
+  expect(createReadAudioReceiver(signal, true, false)).toBeUndefined();
+  const capture = createReadAudioReceiver(signal, true, true);
+  if (!capture) {
+    throw new Error("Missing audio receiver");
+  }
+  const clip = capture({ data: Buffer.from("clip"), mimeType: "audio/wav" });
+  const message = {
+    role: "toolResult" as const,
+    toolCallId: "read-one",
+    toolName: "read",
+    content: [clip],
+    isError: false,
+    timestamp: 1,
+  };
+  const context = {
+    messages: [message, { ...message, toolCallId: "read-two", content: [{ ...clip }] }],
+  };
+  const attached = attachReadAudio(context, signal);
+  expect(attached.messages).toEqual([
+    ...context.messages,
+    {
+      role: "user",
+      readAudio: true,
+      synthetic: true,
+      timestamp: 1,
+      content: [
+        text("Recording from tool result read-one:"),
+        { type: "audio", mimeType: "audio/wav", data: "Y2xpcA==" },
+      ],
+    },
+  ]);
+  expect(attachReadAudio(context, new AbortController().signal)).toBe(context);
+  expect(attachReadAudio(structuredClone(context), signal).messages).toEqual(context.messages);
+  expect(
+    attachReadAudio({ messages: [{ ...message, isError: true }] }, signal).messages,
+  ).toHaveLength(1);
+  clip.text = "Replaced by middleware";
+  expect(attachReadAudio(context, signal)).toBe(context);
+});

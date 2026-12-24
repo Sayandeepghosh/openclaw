@@ -908,6 +908,35 @@ it("fits Google SDK encoded audio history below 20 MB and refuses oversized curr
   ]);
 
   generateContentStream.mockClear();
+  const human = clip(6, 1);
+  const toolResult = await stream(
+    vertexModel,
+    { messages: [] },
+    {
+      [PROVIDER_MODEL_INPUT]: ["text", "audio"],
+      [PROVIDER_CONTEXT_HANDOFF]: async () => ({
+        messages: [
+          { role: "user" as const, content: [human], timestamp: 1 },
+          {
+            role: "user" as const,
+            synthetic: true as const,
+            readAudio: true as const,
+            content: [clip(7, 15_000_000 / 1024 / 1024)],
+            timestamp: 2,
+          },
+        ],
+      }),
+    },
+  ).result();
+  expect(toolResult.stopReason).toBe("stop");
+  expect(generateContentStream.mock.calls[0]?.[0]).toMatchObject({
+    contents: [
+      { parts: [{ inlineData: { data: human.data } }] },
+      { parts: [{ text: "(audio omitted: recording history limit reached)" }] },
+    ],
+  });
+
+  generateContentStream.mockClear();
   const oversizedResult = await stream(
     vertexModel,
     { messages: [{ role: "user", content: "fallback", timestamp: 0 }] },

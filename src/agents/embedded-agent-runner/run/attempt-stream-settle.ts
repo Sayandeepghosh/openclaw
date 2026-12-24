@@ -1,5 +1,4 @@
 import {
-  acceptsAudioBlocks,
   PROVIDER_DEFERRED_TOOL_NAMES,
   type ProviderStreamOptions,
   PROVIDER_MODEL_INPUT,
@@ -31,13 +30,13 @@ import type { NativeWebSearchToolPolicyParams } from "../../codex-native-web-sea
 import type { subscribeEmbeddedAgentSession } from "../../embedded-agent-subscribe.js";
 import { AgentHarnessPreflightError } from "../../harness/errors.js";
 import { resolveImageSanitizationLimits } from "../../image-sanitization.js";
-import { resolveSelectedModelCredential } from "../../model-auth-selected-credential.js";
 import { applyAccountModelServiceTiers } from "../../model-catalog-service-tiers.js";
 import { recordModelFallbackStop } from "../../model-fallback-stop.js";
 import { resolveUltrafastFallback } from "../../model-fast-mode.js";
-import { recordingMatchesAttempt, resolveAttemptProviderInput } from "../../model-input.js";
+import { recordingMatchesAttempt } from "../../model-input.js";
 import { wrapStreamFnTextTransforms } from "../../plugin-text-transforms.js";
 import { registerProviderStreamForModel } from "../../provider-stream.js";
+import { attachReadAudio } from "../../read-audio.js";
 import { resolveModelCallUrgency } from "../../run-trigger.js";
 import type { SandboxContext } from "../../sandbox/types.js";
 import { agentSessionDeferredToolNames } from "../../sessions/agent-session-types.js";
@@ -85,6 +84,10 @@ import {
   resolvePromptCacheTouchTimestamp,
 } from "./attempt-context-engine-helpers.js";
 import type { AttemptNestedToolActivityState } from "./attempt-nested-tool-activity.js";
+import {
+  resolveEmbeddedAttemptAuth,
+  resolveEmbeddedAttemptInput,
+} from "./attempt-provider-input.js";
 import { appendAttemptCacheTtlIfNeeded } from "./attempt-thread-helpers.js";
 import { normalizeCompactionRecoveryTranscriptTail } from "./attempt-transcript-helpers.js";
 import {
@@ -403,15 +406,7 @@ export async function prepareEmbeddedAttemptTransport(input: {
     input.abortSignal,
   );
   const runtime = attempt.preparedModelRuntime;
-  const profileId = attempt.authProfileId;
-  const credential = profileId ? attempt.authProfileStore?.profiles[profileId] : undefined;
-  const selectedCredential =
-    runtime &&
-    resolveSelectedModelCredential({
-      provider: attempt.model.provider,
-      profileId,
-      mode: credential?.type ?? attempt.runtimePlan?.auth.selectedAuthMode,
-    });
+  const { profileId, credential, selectedCredential } = resolveEmbeddedAttemptAuth(attempt);
   const recordServiceTier =
     runtime?.accountCatalog &&
     selectedCredential &&
@@ -552,23 +547,11 @@ export async function prepareEmbeddedAttemptTransport(input: {
     authStorage: attempt.authStorage,
     assertCurrent: assertRunCurrent,
   });
-  const admitted = runtime?.capturedModelCatalog?.admitted ?? runtime?.modelCatalog;
-  const privateOutcomes =
-    profileId &&
-    credential &&
-    selectedCredential?.source === "profile" &&
-    selectedCredential.requirement === "subscription" &&
-    acceptsAudioBlocks(attempt.model.api)
-      ? runtime?.accountCatalog?.readPublishedOutcomes(profileId, credential)
-      : undefined;
-  const providerInput = resolveAttemptProviderInput(
-    attempt.model,
-    attempt.config,
-    admitted,
-    runtime?.metadataSnapshot?.manifestRegistry,
+  const providerInput = resolveEmbeddedAttemptInput(attempt, {
     profileId,
-    privateOutcomes,
-  );
+    credential,
+    selectedCredential,
+  });
   const supportsNativeAudio = providerInput?.includes("audio") ?? false;
   const audio = supportsNativeAudio ? undefined : promptAudioInput(attempt);
   if (audio === "recording") {
@@ -638,7 +621,10 @@ export async function prepareEmbeddedAttemptTransport(input: {
             : undefined,
       });
       assertRunCurrent?.();
-      return prepared;
+      return supportsNativeAudio &&
+        attempt.config?.gateway?.controlUi?.experimental?.audioRecordings === true
+        ? attachReadAudio(prepared, input.abortSignal)
+        : prepared;
     },
   );
   let deferredToolEntries: readonly { name: string }[] | undefined;

@@ -157,6 +157,54 @@ console.log("headless-read-ok");`,
     expect(result.stdout).toContain("headless-read-ok");
   });
 
+  const wav = Buffer.from(
+    "524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000",
+    "hex",
+  );
+  const frame = Buffer.alloc(417);
+  frame.writeUInt32BE(0xfffb9000);
+  const tag = Buffer.alloc(10 + 1024 * 1024);
+  tag.set([73, 68, 51, 4, 0, 0, 0, 64, 0, 0]);
+  it.each([
+    ["audio/wav", wav],
+    ["audio/mpeg", Buffer.concat([tag, frame, frame])],
+  ] as const)("hands a complete %s clip only to an enabled reader", async (mimeType, data) => {
+    const block = { type: "text", text: "Audio attached" } as const;
+    const onReadAudio = vi.fn<NonNullable<ReadToolOptions["onReadAudio"]>>(() => block);
+    const { tempDir, tool } = await fileFixture("clip.bin", data, { onReadAudio });
+    const args = { path: "clip.bin" };
+    expect(textContent(await executeRead(createReadToolDefinition(tempDir), args))).toContain(
+      "Audio omitted",
+    );
+    const result = await executeRead(tool, args);
+    expect(result.content).toEqual([block]);
+    expect(result.details).toEqual({ kind: "text", content: block.text });
+    expect(onReadAudio).toHaveBeenCalledTimes(1);
+    const [clip] = onReadAudio.mock.calls[0] ?? [];
+    expect(clip?.mimeType).toBe(mimeType);
+    expect(clip?.data.equals(data)).toBe(true);
+  });
+
+  it("omits oversized, unsupported and incomplete audio without decoding it", async () => {
+    const onReadAudio = vi.fn(() => ({ type: "text", text: "unexpected" }) as const);
+    const { filePath, tool } = await fileFixture("clip", wav, { onReadAudio });
+    await fs.truncate(filePath, 16 * 1024 * 1024 + 1);
+    expect(textContent(await executeRead(tool, { path: "clip" }))).toContain("16 MiB");
+    for (const bytes of [
+      Buffer.from("caff\x00\x01\x00\x00desc"),
+      wav.subarray(0, 44),
+      frame.subarray(0, 4),
+    ]) {
+      await fs.writeFile(filePath, bytes);
+      expect(textContent(await executeRead(tool, { path: "clip" }))).toMatch(/^Audio omitted/);
+    }
+    expect(onReadAudio).not.toHaveBeenCalled();
+  });
+
+  it.each(["ID3 tags", "caffeine", "fLaC files"])("reads %s prose as text", async (text) => {
+    await expectReadText(memoryRead(text), { path: "clip.mp3" }, text);
+  });
+
   it("reads managed inbound media refs as image files", async () => {
     const stateDir = tempDirs.make("openclaw-read-media-");
     const mediaId = `read-tool-${Date.now()}-${Math.random().toString(36).slice(2)}.png`;

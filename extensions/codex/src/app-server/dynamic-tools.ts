@@ -118,6 +118,7 @@ type CodexToolResultHookContext = Pick<
 >;
 
 export type CodexDynamicToolBridge = {
+  consumeReadAudio?: import("./read-audio.js").ReadAudioStore["consume"];
   availableTools: AnyAgentTool[];
   callableTools: AnyAgentTool[];
   availableSpecs: CodexDynamicToolSpec[];
@@ -148,6 +149,7 @@ export type CodexDynamicToolBridge = {
 };
 
 export function createCodexDynamicToolBridge(params: {
+  readAudio?: import("./read-audio.js").ReadAudioStore;
   tools: AnyAgentTool[];
   registeredTools?: readonly CodexToolDescriptor[];
   registeredSpecs?: readonly CodexDynamicToolSpec[];
@@ -271,6 +273,7 @@ export function createCodexDynamicToolBridge(params: {
   const resolveAutomationsToolsAllow = createCodexAutomationsToolsAllowResolver(specs);
   let readRemoteWorkspaceFile: RemoteWorkspaceFileReader | undefined;
   return {
+    consumeReadAudio: params.readAudio?.consume,
     availableTools: availableTools.map((entry) => entry.tool),
     callableTools: availableTools
       .map((entry) => entry.tool)
@@ -622,6 +625,15 @@ export function createCodexDynamicToolBridge(params: {
           response.executionStarted = executionBoundary.executionStarted;
           response.replaySafe = replaySafe;
           response.sideEffectEvidence = !replaySafe || undefined;
+          if (
+            toolName === "read" &&
+            terminalType === "completed" &&
+            !asyncStarted &&
+            result === rawResult &&
+            result.content.length === 1
+          ) {
+            params.readAudio?.accept(result.content[0], response);
+          }
           return response;
         },
         onError: ({

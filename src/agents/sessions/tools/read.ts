@@ -5,7 +5,7 @@ import * as os from "node:os";
 import { basename, dirname, isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
 import type { Component, Keybinding, Text } from "@earendil-works/pi-tui";
 import { FsSafeError } from "@openclaw/fs-safe/errors";
-import { classifyAttachmentBytes } from "@openclaw/media-core/attachment-classify";
+import { isNativeAudioMime, MAX_AUDIO_BYTES } from "@openclaw/media-core/constants";
 import { racePromiseWithAbortSignal } from "../../../infra/abort-signal.js";
 import { hasErrnoCode, toErrorObject } from "../../../infra/errors.js";
 import { shortenPathWithHome } from "../../../infra/home-display.js";
@@ -48,6 +48,7 @@ import {
   resolveLocalPathToCwd,
   resolveToCwd,
 } from "./path-utils.js";
+import { classifyReadAttachment, hasAudioSamples } from "./read-audio.js";
 import { captureLocalReadFile, readLocalFile } from "./read-file.js";
 import { createBoundedReadTextPage } from "./read-page.js";
 import {
@@ -230,6 +231,7 @@ export interface ReadToolOptions {
   maxBytes?: number;
   modelBudget?: ToolResultBudget;
   modelHasVision?: boolean;
+  onReadAudio?: (clip: { data: Buffer; mimeType: "audio/wav" | "audio/mpeg" }) => TextContent;
 }
 
 type ReadRenderArgs = {
@@ -452,7 +454,7 @@ function createReadToolDefinitionInternal(
   const definition: ToolDefinition<typeof readToolInputSchema, ReadToolDetails> = {
     name: "read",
     label: "read",
-    description: `Read text/image file (jpg/png/gif/webp/bmp); images attach to model context. Text caps ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB. Continue with offset/limit, or cursor within a long line. Totals are absent until EOF is reached.`,
+    description: `Read text/image file (jpg/png/gif/webp/bmp); images attach to model context.${options?.onReadAudio ? " WAV and MP3 files attach as sound for this turn." : ""} Text caps ${DEFAULT_MAX_LINES} lines or ${DEFAULT_MAX_BYTES / 1024}KB. Continue with offset/limit, or cursor within a long line. Totals are absent until EOF is reached.`,
     promptSnippet: "Read file contents",
     promptGuidelines: ["Use read to examine files and its offset, limit, or cursor to continue."],
     parameters: readToolInputSchema,
@@ -479,6 +481,7 @@ function createReadToolDefinitionInternal(
             let absolutePath: string;
             let note: string | undefined;
             let buffer: Buffer;
+            let audioTooLarge: boolean | undefined;
             let capturedText: ReadTextCapture | undefined;
             const sourceCapture = memoryReadSourceCapture.getStore();
             let capture: ((version: string, sha256?: string) => void) | undefined;
@@ -532,6 +535,7 @@ function createReadToolDefinitionInternal(
                                 ? undefined
                                 : normalizePositiveLimit(limit, DEFAULT_MAX_LINES),
                             maxChars: Math.min(DEFAULT_MAX_BYTES, maxBytes) + 2,
+                            readAudio: Boolean(options?.onReadAudio),
                             verifySource: capture !== undefined,
                           },
                           signal,
@@ -544,7 +548,15 @@ function createReadToolDefinitionInternal(
                 },
                 signal,
               );
-              ({ absolutePath, note, buffer, text: capturedText, version, sha256 } = snapshot);
+              ({
+                absolutePath,
+                note,
+                buffer,
+                audioTooLarge,
+                text: capturedText,
+                version,
+                sha256,
+              } = snapshot);
             } catch (error) {
               if (
                 signal?.aborted ||
@@ -569,7 +581,7 @@ function createReadToolDefinitionInternal(
                   ? ops.detectImageMimeType(absolutePath, buffer)
                   : detectSupportedImageMimeType(buffer));
             const attachment =
-              mimeType || capturedText ? undefined : await classifyAttachmentBytes({ buffer });
+              mimeType || capturedText ? undefined : await classifyReadAttachment(buffer);
             let content: (TextContent | ImageContent)[];
             let textDetails: Extract<ReadToolDetails, { kind: "text" | "truncated" }> | undefined;
             const modelHasVision = options?.modelHasVision ?? ctx?.model?.input.includes("image");
@@ -577,6 +589,29 @@ function createReadToolDefinitionInternal(
               modelHasVision === false
                 ? "[Current model does not support images. The image will be omitted from this request.]"
                 : undefined;
+            if (attachment?.class === "audio") {
+              let block: TextContent;
+              if (!options?.onReadAudio) {
+                block = {
+                  type: "text",
+                  text: "Audio omitted: native audio input is not enabled for this model.",
+                };
+              } else if (audioTooLarge || buffer.length > MAX_AUDIO_BYTES) {
+                block = {
+                  type: "text",
+                  text: "Audio omitted: the file exceeds the 16 MiB audio limit. Read a shorter clip.",
+                };
+              } else if (
+                !isNativeAudioMime(attachment.mime) ||
+                !(await hasAudioSamples(buffer, attachment.mime))
+              ) {
+                block = { type: "text", text: "Audio omitted: expected a valid WAV or MP3 file." };
+              } else {
+                assertFileToolNotAborted(signal);
+                block = options.onReadAudio({ data: buffer, mimeType: attachment.mime });
+              }
+              return { content: [block], details: { kind: "text", content: block.text } };
+            }
             if (attachment?.class === "document") {
               content = [
                 {

@@ -377,7 +377,8 @@ export function createCodexAttemptServerRequestController(
         } else {
           recordDynamicToolResult({ call, response, durationMs: toolDurationMs });
         }
-        return protocolResponse as JsonValue;
+        const audio = toolBridge.consumeReadAudio?.(response);
+        return audio ? { success: true, contentItems: [audio] } : (protocolResponse as JsonValue);
       } catch (error) {
         pendingOpenClawDynamicToolCompletionIds.delete(call.callId);
         recordDynamicToolResult({
