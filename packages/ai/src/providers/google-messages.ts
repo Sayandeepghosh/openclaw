@@ -5,6 +5,7 @@ import { isImageWithMediaPayload } from "../media-payload.js";
 import { AUDIO_OMISSION, invalidAudioReason } from "../provider-transcript-transform.js";
 import {
   isMediaUserMessage,
+  providerAudioOmissions,
   type ProviderContext,
   type ProviderModel,
   type VideoContent,
@@ -129,6 +130,10 @@ export function projectGoogleMessages(params: {
         const part = { inlineData: { mimeType: item.mimeType, data: item.data } };
         if (item.type === "audio" && msg !== activeUser && isMediaUserMessage(msg)) {
           params.historicalAudio?.add(part);
+          const release = providerAudioOmissions.get(item);
+          if (release) {
+            providerAudioOmissions.set(part, release);
+          }
         }
         return part;
       });
@@ -342,6 +347,7 @@ export function fitGoogleAudioHistory(
       }
       bytes -= Buffer.byteLength(JSON.stringify(part)) - replacementBytes;
       replaceGooglePartWithText(part, omission);
+      providerAudioOmissions.get(originalParts[partIndex])?.();
       if (bytes < GOOGLE_REQUEST_BYTES_EXCLUSIVE) {
         break;
       }

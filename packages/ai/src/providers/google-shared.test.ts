@@ -849,7 +849,8 @@ it("resolves PROVIDER_CONTEXT_HANDOFF for Google Vertex SDK streams when audio i
 });
 
 it("fits Google SDK encoded audio history below 20 MB and refuses oversized current turns", async () => {
-  const { PROVIDER_CONTEXT_HANDOFF, PROVIDER_MODEL_INPUT } = await import("../provider-types.js");
+  const { PROVIDER_CONTEXT_HANDOFF, PROVIDER_MODEL_INPUT, providerAudioOmissions } =
+    await import("../provider-types.js");
   const { createGoogleGenerateContentStreams } = await import("./google-provider-stream.js");
   const clip = (byte: number, mib: number) => ({
     type: "audio" as const,
@@ -909,6 +910,9 @@ it("fits Google SDK encoded audio history below 20 MB and refuses oversized curr
 
   generateContentStream.mockClear();
   const human = clip(6, 1);
+  const recording = clip(7, 15_000_000 / 1024 / 1024);
+  const release = vi.fn();
+  providerAudioOmissions.set(recording, release);
   const toolResult = await stream(
     vertexModel,
     { messages: [] },
@@ -921,7 +925,7 @@ it("fits Google SDK encoded audio history below 20 MB and refuses oversized curr
             role: "user" as const,
             synthetic: true as const,
             readAudio: true as const,
-            content: [clip(7, 15_000_000 / 1024 / 1024)],
+            content: [recording],
             timestamp: 2,
           },
         ],
@@ -929,6 +933,7 @@ it("fits Google SDK encoded audio history below 20 MB and refuses oversized curr
     },
   ).result();
   expect(toolResult.stopReason).toBe("stop");
+  expect(release).toHaveBeenCalledTimes(1);
   expect(generateContentStream.mock.calls[0]?.[0]).toMatchObject({
     contents: [
       { parts: [{ inlineData: { data: human.data } }] },

@@ -594,7 +594,7 @@ function createReadToolDefinitionInternal(
               if (!options?.onReadAudio) {
                 block = {
                   type: "text",
-                  text: "Audio omitted: native audio input is not enabled for this model.",
+                  text: "Audio omitted: enable Settings → Labs → Audio recordings and choose a model with audio input, or attach the file directly.",
                 };
               } else if (audioTooLarge || buffer.length > MAX_AUDIO_BYTES) {
                 block = {

@@ -1,3 +1,4 @@
+import { AgentHarnessPreflightError } from "openclaw/plugin-sdk/agent-harness-runtime";
 import { estimateBase64DecodedBytes, MAX_AUDIO_BYTES } from "openclaw/plugin-sdk/media-runtime";
 import { encodeCodexFrame } from "./client-message-frames.js";
 import type {
@@ -53,10 +54,14 @@ export function createReadAudioStore(take: (marker: object) => Clip | undefined)
           throw new Error("Recording destination unavailable");
         }
         await verify();
-      } catch {
+      } catch (error) {
+        const guidance =
+          error instanceof AgentHarnessPreflightError && error.userMessage
+            ? error.userMessage
+            : "Could not verify the recording destination. Check your Codex account and choose a model with audio input before retrying.";
         return {
           type: "inputText" as const,
-          text: "Audio omitted: unable to verify the recording destination or model.",
+          text: `Audio omitted: ${guidance}`,
         };
       }
       if (clip.data.length > remaining) {

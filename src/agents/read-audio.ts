@@ -1,4 +1,9 @@
-import type { AudioContent, ProviderContext, ProviderMessage } from "@openclaw/ai/provider-types";
+import {
+  providerAudioOmissions,
+  type AudioContent,
+  type ProviderContext,
+  type ProviderMessage,
+} from "@openclaw/ai/provider-types";
 import type { TextContent } from "@openclaw/llm-core";
 import { MAX_AUDIO_BYTES } from "@openclaw/media-core/constants";
 import type { ReadToolOptions } from "./sessions/tools/read.js";
@@ -93,11 +98,23 @@ export function projectReadAudio(
           });
           continue;
         }
-        attempt.remaining -= clip.data.length;
-        budget.remaining -= clip.data.length;
+        const bytes = clip.data.length;
+        attempt.remaining -= bytes;
+        budget.remaining -= bytes;
+        const audio: AudioContent = {
+          type: "audio",
+          mimeType: clip.mimeType,
+          data: clip.data.toString("base64"),
+        };
+        providerAudioOmissions.set(audio, () => {
+          if (attempt.clips.get(marker)) {
+            attempt.clips.set(marker, null);
+            attempt.remaining += bytes;
+          }
+        });
         content.push(
           { type: "text", text: `Recording from tool result ${message.toolCallId}:` },
-          { type: "audio", mimeType: clip.mimeType, data: clip.data.toString("base64") },
+          audio,
         );
       }
     }

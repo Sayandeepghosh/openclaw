@@ -855,7 +855,18 @@ it.each([
               { type: "inputText", text: expect.stringContaining("d’accord.wav") },
               { type: "inputAudio", audioUrl: `data:audio/wav;base64,${wav.toString("base64")}` },
             ]
-          : [{ type: "inputText", text: expect.stringContaining("Audio omitted") }],
+          : [
+              {
+                type: "inputText",
+                text: expect.stringContaining(
+                  scenario === "read-switched"
+                    ? "Check your Codex account"
+                    : scenario === "ultrafast-read"
+                      ? "Choose a model that accepts audio"
+                      : "Audio omitted",
+                ),
+              },
+            ],
     });
   }
   if (turns.length) {
