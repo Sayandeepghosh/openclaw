@@ -4,6 +4,7 @@ import { copyInternalToolResultState } from "../../packages/agent-core/src/inter
 import { markOwnedTranscriptPayload } from "../shared/transcript-payload-ownership.js";
 import { transferConversationReadActivity } from "./knowledge-scribe-scope.js";
 import { transferMcpCodeModeGuestResult } from "./mcp-content.js";
+import { transferReadAudioMarker } from "./read-audio.js";
 import type { AgentToolResult } from "./runtime/index.js";
 import { toToolSearchJsonSafe } from "./tool-search-json.js";
 import { readEncodedToolResultText } from "./tools/tool-results.js";
@@ -92,6 +93,12 @@ export function snapshotToolSearchTargetTranscriptResult(
     const value = Object.hasOwn(snapshot, key) ? snapshot[key] : undefined;
     if (value && typeof value === "object") {
       markOwnedTranscriptPayload(value);
+    }
+  }
+  if (target.content?.length === 1 && target.content[0]?.type === "text") {
+    const source = result.content?.[0];
+    if (source?.type === "text") {
+      transferReadAudioMarker(source, target.content[0]);
     }
   }
   transferConversationReadActivity(result.details, target.details);

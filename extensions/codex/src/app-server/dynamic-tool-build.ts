@@ -71,11 +71,9 @@ import {
 import { filterCodexVisionTools } from "./vision-tools.js";
 import { resolveCodexWebSearchPlan, type CodexNativeWebSearchSupport } from "./web-search.js";
 
-type OpenClawCodingToolsOptions = NonNullable<
-  Parameters<
-    (typeof import("openclaw/plugin-sdk/agent-harness"))["createOpenClawCodingToolsAsync"]
-  >[0]
->;
+type OpenClawCodingToolsOptions = Parameters<
+  NonNullable<CodexRunAttemptParams["hostCapabilities"]["createToolSurfaceAsync"]>
+>[0];
 
 type OpenClawCodingToolsFactory =
   (typeof import("openclaw/plugin-sdk/agent-harness"))["createOpenClawCodingToolsAsync"];

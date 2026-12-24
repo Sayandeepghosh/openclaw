@@ -814,9 +814,13 @@ export function formatToolSearchControlResult<T>(
   const networkContent = runtime?.hasNetworkContent(options.parentToolCallId) ?? false;
   const render = (text: string) => renderToolSearchControlText(text, networkContent).text;
   const result: AgentToolResult<T> = {
-    content: options.modelContent?.map((block) =>
-      block.type === "text" ? { ...block, text: render(block.text) } : block,
-    ) ?? [
+    content: options.modelContent?.map((block) => {
+      if (block.type !== "text") {
+        return block;
+      }
+      const text = render(block.text);
+      return text === block.text ? block : { ...block, text };
+    }) ?? [
       {
         type: "text",
         text: render(

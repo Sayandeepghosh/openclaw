@@ -10,7 +10,6 @@ export type ModelAwareToolContext = {
   preparedModelRuntime?: PreparedModelRuntimeSnapshot;
   authProfileStore?: AuthProfileStore;
   modelHasVision?: boolean;
-  onReadAudio?: import("./sessions/tools/read.js").ReadToolOptions["onReadAudio"];
   modelProvider?: string;
   modelId?: string;
   modelAuthProfileId?: string;

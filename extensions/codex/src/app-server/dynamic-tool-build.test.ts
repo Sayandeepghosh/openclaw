@@ -209,7 +209,7 @@ it("delivers a native read clip once without exposing audio to middleware or acc
   await fs.mkdir(workspaceDir, { recursive: true });
   await fs.writeFile(file, wav);
   params.hostCapabilities = createCodexTestHostCapabilities({ readAudio: true });
-  realTools("read");
+  await bindProductionCodexHostCapabilities(params, hostCapabilityClosers);
   const readAudio = createReadAudioStore();
   const tools = await buildTools({ onReadAudio: readAudio.capture });
   const bridge = createBridge(tools, { readAudio });

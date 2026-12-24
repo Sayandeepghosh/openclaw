@@ -5,11 +5,19 @@ import { MAX_AUDIO_BYTES } from "@openclaw/media-core/constants";
 import type { ReadToolOptions } from "./sessions/tools/read.js";
 
 type Clip = Parameters<NonNullable<ReadToolOptions["onReadAudio"]>>[0];
-const attempts = new WeakMap<AbortSignal, WeakMap<TextContent, Clip>>();
-const markers = new WeakMap<TextContent, string>();
+type Marker = { text: string };
+const attempts = new WeakMap<AbortSignal, WeakMap<Marker, Clip>>();
+const markers = new WeakMap<TextContent, Marker>();
 
 export function isReadAudioBlock(block: TextContent) {
-  return markers.get(block) === block.text;
+  return markers.get(block)?.text === block.text;
+}
+
+export function transferReadAudioMarker(source: TextContent, target: TextContent) {
+  const marker = markers.get(source);
+  if (marker && source.text === marker.text && target.text === marker.text) {
+    markers.set(target, marker);
+  }
 }
 
 export function createReadAudioReceiver(
@@ -20,7 +28,7 @@ export function createReadAudioReceiver(
   if (!enabled || !supportsAudio) {
     return undefined;
   }
-  const clips = attempts.get(owner) ?? new WeakMap<TextContent, Clip>();
+  const clips = attempts.get(owner) ?? new WeakMap<Marker, Clip>();
   attempts.set(owner, clips);
   let remaining = MAX_AUDIO_BYTES;
   return (clip) => {
@@ -36,8 +44,9 @@ export function createReadAudioReceiver(
       type: "text",
       text: `Read ${clip.mimeType} recording. Sound is available only in this turn.`,
     };
-    markers.set(block, block.text);
-    clips.set(block, clip);
+    const marker = { text: block.text };
+    markers.set(block, marker);
+    clips.set(marker, clip);
     return block;
   };
 }
@@ -69,8 +78,9 @@ export function attachReadAudio(context: ProviderContext, owner: AbortSignal): P
         if (block?.type !== "text") {
           continue;
         }
-        const clip = clips.get(block);
-        if (!clip || !isReadAudioBlock(block)) {
+        const marker = markers.get(block);
+        const clip = marker && marker.text === block.text && clips.get(marker);
+        if (!clip) {
           continue;
         }
         owner.throwIfAborted();

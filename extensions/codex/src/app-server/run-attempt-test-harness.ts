@@ -407,6 +407,7 @@ export async function bindProductionHarnessHostCapabilitiesForTest(
     attempt,
     pluginId: "codex",
     nativeModelPolicySupport: "exact",
+    readAudio: _hostCapabilities.readAudio,
     operatorSource,
   });
   params.hostCapabilities = host.capabilities;

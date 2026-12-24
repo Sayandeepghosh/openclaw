@@ -35,7 +35,8 @@ type AgentHarnessToolSurfaceOptions = Omit<
     Parameters<(typeof import("../agent-tools.js"))["createOpenClawCodingToolsAsync"]>[0]
   >,
   "operationalRunInstance"
->;
+> &
+  Pick<import("../agent-tools.options.js").InternalCodingToolsOptions, "onReadAudio">;
 
 type AgentHarnessModelExecutionBinder = (
   model:

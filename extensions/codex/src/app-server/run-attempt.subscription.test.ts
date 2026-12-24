@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { createOpenClawCodingTools } from "openclaw/plugin-sdk/agent-harness";
 import {
   AgentHarnessPreflightError,
   type HarnessContextEngine as ContextEngine,
@@ -18,10 +17,7 @@ import {
   isCodexAppServerLiveThreadClaimed,
 } from "./client-runtime.js";
 import { createDynamicToolCall } from "./dynamic-tools.test-support.js";
-import {
-  createCodexTestHostCapabilities,
-  setCodexTestToolFactory,
-} from "./host-capability.test-support.js";
+import { createCodexTestHostCapabilities } from "./host-capability.test-support.js";
 import { ownCodexInferenceClient } from "./inference-routing.js";
 import { createModelFixture } from "./model-fixture.test-support.js";
 import { codexNativeSubagentMonitorRuntime } from "./native-subagent-monitor.js";
@@ -29,6 +25,7 @@ import * as runAttemptResources from "./run-attempt-resources.js";
 import { seedRunSessionOwnerForTest } from "./run-attempt-session-owners.test-support.js";
 import {
   assistantMessage,
+  bindProductionHarnessHostCapabilitiesForTest,
   createCodexRuntimePlanFixture,
   createParams,
   createTestParams,
@@ -718,9 +715,7 @@ it.each([
     await fs.writeFile(file, wav);
     params.hostCapabilities = createCodexTestHostCapabilities({ readAudio: true });
     setCodexTestModelSupportsTools(params, true);
-    setCodexTestToolFactory(params, (options) =>
-      createOpenClawCodingTools(options).filter((tool) => tool.name === "read"),
-    );
+    await bindProductionHarnessHostCapabilitiesForTest(params);
   }
   let reads = 0;
   const harness = createStartedThreadHarness(
