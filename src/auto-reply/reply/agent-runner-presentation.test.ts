@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { expectDefined } from "@openclaw/normalization-core/expect";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { recordEmbeddedToolReceipt } from "../../agents/embedded-agent-runner/tool-send-receipts.js";
 import {
   createSubscribedSessionHarness,
@@ -495,106 +495,110 @@ const earlyFileCases: {
   },
 ];
 
-it.each([false, true].flatMap((streaming) => earlyFileCases.map((row) => ({ streaming, ...row }))))(
-  "early delivery after the message tool sent a file: $name, streaming=$streaming",
-  async ({
-    streaming,
-    to = "channel:C1",
-    answers = ["MEDIA:report.ogg"],
-    asVoice,
-    rewrite,
-    remove,
-    partial,
-    unhashed,
-    laterTurn,
-    askedAgain,
-    expected,
-  }) => {
-    await withTempDir("openclaw-early-file-", async (dir) => {
-      const inDir = (text: string) => text.replace(/\w+\.ogg/g, (name) => path.join(dir, name));
-      const report = inDir("report.ogg");
-      await fs.writeFile(report, "first");
-      const delivered: ReplyPayload[] = [];
-      const onBlockReply = (payload: ReplyPayload) => {
-        delivered.push(payload);
-      };
-      const pipeline = streaming ? createBlockReplyPipeline({ onBlockReply, timeoutMs: 0 }) : null;
-      const presentation = createPresentation({
-        onBlockReply,
-        pipeline,
-        streaming,
-        workspaceDir: dir,
-      });
-      const createTurn = () =>
-        createSubscribedSessionHarness({
-          runId: "early-file",
-          sessionKey: "agent:main:slack:channel:c1",
-          onBlockReply: presentation.blockReplyHandler,
-          blockReplyBreak: "message_end",
-          messageChannel: "slack",
-          currentChannelId: "channel:C1",
-          currentMessagingTarget: "channel:C1",
+describe.each([false, true])("early delivery after a sent file, streaming=%s", (streaming) => {
+  it.each(earlyFileCases)(
+    "$name",
+    async ({
+      to = "channel:C1",
+      answers = ["MEDIA:report.ogg"],
+      asVoice,
+      rewrite,
+      remove,
+      partial,
+      unhashed,
+      laterTurn,
+      askedAgain,
+      expected,
+    }) => {
+      await withTempDir("openclaw-early-file-", async (dir) => {
+        const inDir = (text: string) => text.replace(/\w+\.ogg/g, (name) => path.join(dir, name));
+        const report = inDir("report.ogg");
+        await fs.writeFile(report, "first");
+        const delivered: ReplyPayload[] = [];
+        const onBlockReply = (payload: ReplyPayload) => {
+          delivered.push(payload);
+        };
+        const pipeline = streaming
+          ? createBlockReplyPipeline({ onBlockReply, timeoutMs: 0 })
+          : null;
+        const presentation = createPresentation({
+          onBlockReply,
+          pipeline,
+          streaming,
+          workspaceDir: dir,
         });
-      let turn = createTurn();
-      const tool = { toolName: "message", toolCallId: "send" };
-      turn.emit({
-        type: "tool_execution_start",
-        ...tool,
-        args: { action: "send", to, media: report, final: false, asVoice },
-      });
-      const details = {
-        messageDelivery: {
-          status: "settled",
-          partialDelivery: partial === true,
-          createdThreadIds: [],
-          ...(unhashed
-            ? {}
-            : { [sentMediaDigestsKey]: new Map([[report, `5:${sha256Hex("first")}`]]) }),
-        },
-      };
-      recordEmbeddedToolReceipt(turn.session.sessionManager, tool.toolCallId, details, true);
-      turn.emit({
-        type: "tool_execution_end",
-        ...tool,
-        isError: false,
-        result: { content: [], details },
-      });
-      await vi.waitFor(() =>
-        expect(turn.subscription.getMessagingToolSentTargets()).toHaveLength(1),
-      );
-      if (rewrite) {
-        await fs.writeFile(report, rewrite);
-      }
-      if (remove) {
-        await fs.rm(report);
-      }
-      if (laterTurn) {
-        turn = createTurn();
-      }
-      if (askedAgain) {
-        emitMessageStartAndEndForAssistantText({ emit: turn.emit, text: "On it." });
+        const createTurn = () =>
+          createSubscribedSessionHarness({
+            runId: "early-file",
+            sessionKey: "agent:main:slack:channel:c1",
+            onBlockReply: presentation.blockReplyHandler,
+            blockReplyBreak: "message_end",
+            messageChannel: "slack",
+            currentChannelId: "channel:C1",
+            currentMessagingTarget: "channel:C1",
+          });
+        let turn = createTurn();
+        const tool = { toolName: "message", toolCallId: "send" };
         turn.emit({
-          type: "message_end",
-          message: { role: "user", content: "Send it again.", timestamp: 1 },
+          type: "tool_execution_start",
+          ...tool,
+          args: { action: "send", to, media: report, final: false, asVoice },
         });
-      }
-      for (const answer of answers) {
-        const text = `${asVoice ? "[[audio_as_voice]]\n" : ""}${inDir(answer)}`;
-        emitMessageStartAndEndForAssistantText({ emit: turn.emit, text });
-      }
-      turn.emit({ type: "agent_end" });
-      await turn.subscription.waitForPendingEvents();
-      await pipeline?.flush({ force: true });
-      pipeline?.stop();
-      presentation.typing.cleanup();
-      const early = streaming ? expected : expected.filter((payload) => payload.mediaUrls);
-      expect(delivered).toHaveLength(early.length);
-      expect(delivered).toMatchObject(
-        early.map((payload) => ({ ...payload, mediaUrls: payload.mediaUrls?.map(inDir) })),
-      );
-    });
-  },
-);
+        const details = {
+          messageDelivery: {
+            status: "settled",
+            partialDelivery: partial === true,
+            createdThreadIds: [],
+            ...(unhashed
+              ? {}
+              : { [sentMediaDigestsKey]: new Map([[report, `5:${sha256Hex("first")}`]]) }),
+          },
+        };
+        recordEmbeddedToolReceipt(turn.session.sessionManager, tool.toolCallId, details, true);
+        turn.emit({
+          type: "tool_execution_end",
+          ...tool,
+          isError: false,
+          result: { content: [], details },
+        });
+        await vi.waitFor(() =>
+          expect(turn.subscription.getMessagingToolSentTargets()).toHaveLength(1),
+        );
+        if (rewrite) {
+          await fs.writeFile(report, rewrite);
+        }
+        if (remove) {
+          await fs.rm(report);
+        }
+        if (laterTurn) {
+          turn = createTurn();
+        }
+        if (askedAgain) {
+          emitMessageStartAndEndForAssistantText({ emit: turn.emit, text: "On it." });
+          turn.emit({
+            type: "message_end",
+            message: { role: "user", content: "Send it again.", timestamp: 1 },
+          });
+        }
+        for (const answer of answers) {
+          const text = `${asVoice ? "[[audio_as_voice]]\n" : ""}${inDir(answer)}`;
+          emitMessageStartAndEndForAssistantText({ emit: turn.emit, text });
+        }
+        turn.emit({ type: "agent_end" });
+        await turn.subscription.waitForPendingEvents();
+        await pipeline?.flush({ force: true });
+        pipeline?.stop();
+        presentation.typing.cleanup();
+        const early = streaming ? expected : expected.filter((payload) => payload.mediaUrls);
+        expect(delivered).toHaveLength(early.length);
+        expect(delivered).toMatchObject(early.map(({ mediaUrls: _files, ...rest }) => rest));
+        expect(delivered.map(({ mediaUrls }) => mediaUrls)).toEqual(
+          early.map(({ mediaUrls }) => mediaUrls?.map(inDir)),
+        );
+      });
+    },
+  );
+});
 
 it.each([
   {
