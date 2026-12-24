@@ -185,6 +185,17 @@ console.log("headless-read-ok");`,
     expect(clip?.data.equals(data)).toBe(true);
   });
 
+  it("reports the resolved audio filename without replacing the recording marker", async () => {
+    const block = { type: "text", text: "Audio attached" } as const;
+    const { tool } = await fileFixture("d\u2019accord.wav", wav, { onReadAudio: () => block });
+    const result = await executeRead(tool, { path: "d'accord.wav" });
+    expect(result.content[0]).toEqual({
+      type: "text",
+      text: "[Resolved filename: d'accord.wav -> d\u2019accord.wav.]",
+    });
+    expect(result.content[1]).toBe(block);
+  });
+
   it("omits oversized, unsupported and incomplete audio without decoding it", async () => {
     const onReadAudio = vi.fn(() => ({ type: "text", text: "unexpected" }) as const);
     const { filePath, tool } = await fileFixture("clip", wav, { onReadAudio });
@@ -194,6 +205,7 @@ console.log("headless-read-ok");`,
       Buffer.from("caff\x00\x01\x00\x00desc"),
       wav.subarray(0, 44),
       frame.subarray(0, 4),
+      frame.subarray(0, -1),
     ]) {
       await fs.writeFile(filePath, bytes);
       expect(textContent(await executeRead(tool, { path: "clip" }))).toMatch(/^Audio omitted/);
@@ -201,9 +213,12 @@ console.log("headless-read-ok");`,
     expect(onReadAudio).not.toHaveBeenCalled();
   });
 
-  it.each(["ID3 tags", "caffeine", "fLaC files"])("reads %s prose as text", async (text) => {
-    await expectReadText(memoryRead(text), { path: "clip.mp3" }, text);
-  });
+  it.each(["ID3 tags", "caffeine", "fLaC files", "FORM data", "MAC address"])(
+    "reads %s prose as text",
+    async (text) => {
+      await expectReadText(memoryRead(text), { path: "clip.mp3" }, text);
+    },
+  );
 
   it("reads managed inbound media refs as image files", async () => {
     const stateDir = tempDirs.make("openclaw-read-media-");

@@ -222,7 +222,9 @@ export async function prepareCodexAttemptTools(runtime: CodexAttemptRuntime) {
   const runtimeYieldCompletionClaim: {
     current?: () => boolean | { pendingChildren: NativePendingChild[] };
   } = {};
+  const readAudio = params.hostCapabilities.readAudio ? createReadAudioStore() : undefined;
   const commonToolParams = {
+    onReadAudio: readAudio?.capture,
     nativeExecutionPolicy: runtime.nativeExecutionPolicy,
     nodeExecAvailability: {},
     params: dynamicToolParams,
@@ -339,9 +341,7 @@ export async function prepareCodexAttemptTools(runtime: CodexAttemptRuntime) {
       }
     })());
   try {
-    const readAudio = params.hostCapabilities.readAudio ? createReadAudioStore() : undefined;
     const tools = await buildDynamicTools({
-      onReadAudio: readAudio?.capture,
       ...commonToolParams,
       registerRunCleanup: (cleanup) => runCleanups.push(cleanup),
       onMessageToolTargetResolved: (required) => {

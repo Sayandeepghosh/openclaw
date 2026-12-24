@@ -1,6 +1,5 @@
 import type { AudioContent, ProviderContext, ProviderMessage } from "@openclaw/ai/provider-types";
 import type { TextContent } from "@openclaw/llm-core";
-import { estimateBase64DecodedBytes } from "@openclaw/media-core/base64";
 import { MAX_AUDIO_BYTES } from "@openclaw/media-core/constants";
 import type { ReadToolOptions } from "./sessions/tools/read.js";
 
@@ -51,25 +50,18 @@ export function createReadAudioReceiver(
   };
 }
 
-export function attachReadAudio(context: ProviderContext, owner: AbortSignal): ProviderContext {
+export function projectReadAudio(
+  context: ProviderContext,
+  owner: AbortSignal,
+  budget: { remaining: number },
+) {
   const clips = attempts.get(owner);
   if (!clips || owner.aborted) {
-    return context;
+    return undefined;
   }
-  let remaining = MAX_AUDIO_BYTES;
-  for (const message of context.messages) {
-    if (message.role === "user" && Array.isArray(message.content)) {
-      for (const block of message.content) {
-        if (block.type === "audio") {
-          remaining -= estimateBase64DecodedBytes(block.data);
-        }
-      }
-    }
-  }
-  let messages: ProviderMessage[] | undefined;
+  let insertions: Map<number, ProviderMessage> | undefined;
   let content: (TextContent | AudioContent)[] = [];
   for (const [index, message] of context.messages.entries()) {
-    messages?.push(message);
     if (message.role !== "toolResult") {
       continue;
     }
@@ -84,14 +76,14 @@ export function attachReadAudio(context: ProviderContext, owner: AbortSignal): P
           continue;
         }
         owner.throwIfAborted();
-        if (clip.data.length > remaining) {
+        if (clip.data.length > budget.remaining) {
           content.push({
             type: "text",
             text: "Audio omitted: recording history limit reached. Read a shorter clip.",
           });
           continue;
         }
-        remaining -= clip.data.length;
+        budget.remaining -= clip.data.length;
         content.push(
           { type: "text", text: `Recording from tool result ${message.toolCallId}:` },
           { type: "audio", mimeType: clip.mimeType, data: clip.data.toString("base64") },
@@ -99,8 +91,8 @@ export function attachReadAudio(context: ProviderContext, owner: AbortSignal): P
       }
     }
     if (content.length && context.messages[index + 1]?.role !== "toolResult") {
-      messages ??= context.messages.slice(0, index + 1);
-      messages.push({
+      insertions ??= new Map();
+      insertions.set(index, {
         role: "user",
         synthetic: true,
         readAudio: true,
@@ -110,5 +102,5 @@ export function attachReadAudio(context: ProviderContext, owner: AbortSignal): P
       content = [];
     }
   }
-  return messages ? { ...context, messages } : context;
+  return insertions;
 }

@@ -610,7 +610,10 @@ function createReadToolDefinitionInternal(
                 assertFileToolNotAborted(signal);
                 block = options.onReadAudio({ data: buffer, mimeType: attachment.mime });
               }
-              return { content: [block], details: { kind: "text", content: block.text } };
+              return {
+                content: note ? [{ type: "text", text: note }, block] : [block],
+                details: { kind: "text", content: note ? `${note}\n${block.text}` : block.text },
+              };
             }
             if (attachment?.class === "document") {
               content = [

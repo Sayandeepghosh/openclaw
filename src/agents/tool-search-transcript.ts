@@ -95,10 +95,12 @@ export function snapshotToolSearchTargetTranscriptResult(
       markOwnedTranscriptPayload(value);
     }
   }
-  if (target.content?.length === 1 && target.content[0]?.type === "text") {
-    const source = result.content?.[0];
+  const last = target.content?.length - 1;
+  const block = target.content?.[last];
+  if (block?.type === "text") {
+    const source = result.content?.[last];
     if (source?.type === "text") {
-      transferReadAudioMarker(source, target.content[0]);
+      transferReadAudioMarker(source, block);
     }
   }
   transferConversationReadActivity(result.details, target.details);

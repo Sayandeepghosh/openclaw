@@ -1,20 +1,19 @@
+import { isUtf8 } from "node:buffer";
 import { classifyAttachmentBytes } from "@openclaw/media-core/attachment-classify";
 
 export async function classifyReadAttachment(buffer: Buffer) {
-  const header = buffer.toString("latin1", 0, 4);
-  const id3 = header.startsWith("ID3");
-  if (id3 || header === "caff" || header === "fLaC" || header === "OggS") {
-    const binary = buffer
-      .subarray(0, 16)
-      .some((byte) => byte < 32 && byte !== 9 && byte !== 10 && byte !== 13);
-    if (!binary) {
-      return undefined;
-    }
-    if (id3) {
-      return { class: "audio", mime: "audio/mpeg" } as const;
-    }
+  const attachment =
+    buffer.toString("latin1", 0, 3) === "ID3"
+      ? ({ class: "audio", mime: "audio/mpeg" } as const)
+      : await classifyAttachmentBytes({ buffer });
+  if (
+    attachment.class === "audio" &&
+    !buffer.subarray(0, 16).some((byte) => byte < 32 && byte !== 9 && byte !== 10 && byte !== 13) &&
+    isUtf8(buffer)
+  ) {
+    return undefined;
   }
-  return classifyAttachmentBytes({ buffer });
+  return attachment;
 }
 
 export async function hasAudioSamples(buffer: Buffer, mimeType: "audio/wav" | "audio/mpeg") {
@@ -23,7 +22,7 @@ export async function hasAudioSamples(buffer: Buffer, mimeType: "audio/wav" | "a
     const { format } = await parseBuffer(
       buffer,
       { mimeType, size: buffer.length },
-      { skipCovers: true },
+      { skipCovers: true, duration: mimeType === "audio/mpeg" },
     );
     if (mimeType === "audio/mpeg") {
       return format.codec?.endsWith("Layer 3") === true;

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { createAssistantMessageEventStream } from "@openclaw/llm-core";
 import { MAX_AUDIO_BYTES, MAX_VIDEO_BYTES } from "@openclaw/media-core/constants";
+import { expectDefined } from "@openclaw/normalization-core";
 import { describe, expect, it, vi } from "vitest";
 import {
   PROVIDER_CONTEXT_HANDOFF,
@@ -270,6 +271,57 @@ describe("direct provider context handoff", () => {
     ).rejects.toThrow(/attach the original audio file again/i);
   });
 
+  it("prioritizes current human audio and requested reads over older recordings", async () => {
+    const { createReadAudioReceiver } = await import("../../read-audio.js");
+    const { signal } = new AbortController();
+    const wav = Buffer.from(
+      "524946462800000057415645666d74201000000001000100803e0000007d000002001000646174610400000001000200",
+      "hex",
+    );
+    const readFile = vi.fn(async () => wav);
+    const user = (sizeBytes: number) => ({
+      role: "user" as const,
+      timestamp: 1,
+      content: "",
+      __openclaw: {
+        media: [
+          { nativeAudio: true, contentType: "audio/wav", path: "/workspace/clip.wav", sizeBytes },
+        ],
+      },
+    });
+    const capture = expectDefined(createReadAudioReceiver(signal, true, true), "audio receiver");
+    const block = capture({ data: wav, mimeType: "audio/wav" });
+    const context = {
+      messages: [
+        user(MAX_AUDIO_BYTES - wav.length),
+        user(wav.length),
+        {
+          role: "toolResult" as const,
+          toolName: "read",
+          toolCallId: "clip",
+          timestamp: 2,
+          isError: false,
+          content: [block],
+        },
+      ],
+    };
+    const { messages } = await materializeProviderContext({
+      context,
+      readAudioOwner: signal,
+      workspaceDir: "/workspace",
+      supportsNativeAudio: true,
+      sandbox: { root: "/workspace", bridge: sandboxBridge(readFile) },
+    });
+    const audio = { type: "audio", data: wav.toString("base64"), mimeType: "audio/wav" };
+    expect(messages.map((m) => m.content)).toEqual([
+      [text("(audio omitted: recording history limit reached)")],
+      [audio],
+      [block],
+      [text("Recording from tool result clip:"), audio],
+    ]);
+    expect(readFile).toHaveBeenCalledTimes(1);
+  });
+
   it.each([false, true])(
     "reserves audio for the current recording before reading older clips (shared message: %s)",
     async (shared) => {
@@ -429,14 +481,11 @@ describe("direct provider context handoff", () => {
 });
 
 it("hands only the current attempt's accepted read to the audio provider after parallel replies", async () => {
-  const { createReadAudioReceiver, attachReadAudio } = await import("../../read-audio.js");
+  const { createReadAudioReceiver } = await import("../../read-audio.js");
   const { signal } = new AbortController();
   expect(createReadAudioReceiver(signal, false, true)).toBeUndefined();
   expect(createReadAudioReceiver(signal, true, false)).toBeUndefined();
-  const capture = createReadAudioReceiver(signal, true, true);
-  if (!capture) {
-    throw new Error("Missing audio receiver");
-  }
+  const capture = expectDefined(createReadAudioReceiver(signal, true, true), "audio receiver");
   const clip = capture({ data: Buffer.from("clip"), mimeType: "audio/wav" });
   const message = {
     role: "toolResult" as const,
@@ -449,7 +498,17 @@ it("hands only the current attempt's accepted read to the audio provider after p
   const context = {
     messages: [message, { ...message, toolCallId: "read-two", content: [{ ...clip }] }],
   };
-  const attached = attachReadAudio(context, signal);
+  const project = (
+    input: Parameters<typeof materializeProviderContext>[0]["context"],
+    readAudioOwner = signal,
+  ) =>
+    materializeProviderContext({
+      context: input,
+      readAudioOwner,
+      workspaceDir: "/workspace",
+      supportsNativeAudio: true,
+    });
+  const attached = await project(context, signal);
   expect(attached.messages).toEqual([
     ...context.messages,
     {
@@ -463,11 +522,9 @@ it("hands only the current attempt's accepted read to the audio provider after p
       ],
     },
   ]);
-  expect(attachReadAudio(context, new AbortController().signal)).toBe(context);
-  expect(attachReadAudio(structuredClone(context), signal).messages).toEqual(context.messages);
-  expect(
-    attachReadAudio({ messages: [{ ...message, isError: true }] }, signal).messages,
-  ).toHaveLength(1);
+  expect(await project(context, new AbortController().signal)).toBe(context);
+  expect((await project(structuredClone(context))).messages).toEqual(context.messages);
+  expect((await project({ messages: [{ ...message, isError: true }] })).messages).toHaveLength(1);
   clip.text = "Replaced by middleware";
-  expect(attachReadAudio(context, signal)).toBe(context);
+  expect(await project(context, signal)).toBe(context);
 });

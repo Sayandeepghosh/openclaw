@@ -182,20 +182,31 @@ it.each<[string, string | undefined, string | undefined, string | undefined, boo
 
 it("omits unverified recordings and counts submitted and parallel audio against one Codex turn", async () => {
   const store = createReadAudioStore();
-  const read = (size: number) => {
+  const read = (size: number, maxFrameBytes?: number) => {
     const response = { success: true, contentItems: [] };
     store.accept(store.capture({ data: Buffer.alloc(size), mimeType: "audio/wav" }), response);
-    return store.consume(response);
+    return store.consume(response, { id: "🎤", maxFrameBytes });
   };
+  const input = [{ type: "audio" as const, url: "data:audio/wav;base64,UklGRg==" }];
+  store.start(input, async () => {});
   store.start(
-    [{ type: "audio", url: "data:audio/wav;base64,UklGRg==" }],
+    input,
     vi.fn().mockRejectedValueOnce(new Error("account changed")).mockResolvedValue(undefined),
   );
   expect(await read(4)).toMatchObject({
     type: "inputText",
     text: expect.stringContaining("destination"),
   });
-  const [first, second] = await Promise.all([read(16 * 1024 * 1024 - 4), read(1)]);
+  const audio = { type: "inputAudio", audioUrl: "data:audio/wav;base64,AAAAAA==" };
+  const limit = Buffer.byteLength(
+    JSON.stringify({ id: "🎤", result: { success: true, contentItems: [audio] } }),
+  );
+  expect(await read(4, limit - 1)).toMatchObject({
+    type: "inputText",
+    text: expect.stringContaining("frame limit"),
+  });
+  expect(await read(4, limit)).toEqual(audio);
+  const [first, second] = await Promise.all([read(16 * 1024 * 1024 - 8), read(1)]);
   expect(first?.type).toBe("inputAudio");
   expect(second).toMatchObject({ type: "inputText", text: expect.stringContaining("limit") });
 });

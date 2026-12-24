@@ -1,9 +1,10 @@
 import fs from "node:fs/promises";
 import os from "node:os";
+import { join } from "node:path";
 import { expectDefined } from "@openclaw/normalization-core";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import { SessionManager } from "openclaw/plugin-sdk/agent-sessions";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, onTestFinished } from "vitest";
 import { boundToolResult } from "./embedded-agent-runner/tool-result-bound.js";
 import type { AgentToolResult } from "./runtime/index.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
@@ -191,21 +192,29 @@ it("gives Code Mode the target's details whatever the dispatch text says", async
 
 it("delivers the recording from a catalog read through dispatch_action", async () => {
   const { createReadTool } = await import("./sessions/tools/read.js");
-  const { createReadAudioReceiver, attachReadAudio } = await import("./read-audio.js");
+  const { createReadAudioReceiver } = await import("./read-audio.js");
   const { signal } = new AbortController();
   const wav = Buffer.from(
     "524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000",
     "hex",
   );
+  const root = await fs.mkdtemp(join(os.tmpdir(), "catalog-read-"));
+  onTestFinished(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.writeFile(join(root, "d’accord.wav"), wav);
   const control = dispatchControl(
-    createReadTool("/workspace", {
-      onReadAudio: createReadAudioReceiver(signal, true, true),
-      operations: { access: async () => {}, readFile: async () => wav },
-    }),
+    createReadTool(root, { onReadAudio: createReadAudioReceiver(signal, true, true) }),
   );
-  const result = await control.execute("catalog-read", { id: "read", args: { path: "clip.wav" } });
-  const context = attachReadAudio(
-    {
+  const result = await control.execute("catalog-read", {
+    id: "read",
+    args: { path: "d'accord.wav" },
+  });
+  expect(result.content[0]).toMatchObject({ text: expect.stringContaining("d’accord.wav") });
+  const { materializeProviderContext } = await import("./embedded-agent-runner/run/images.js");
+  const context = await materializeProviderContext({
+    workspaceDir: root,
+    supportsNativeAudio: true,
+    readAudioOwner: signal,
+    context: {
       messages: [
         {
           role: "toolResult",
@@ -217,8 +226,7 @@ it("delivers the recording from a catalog read through dispatch_action", async (
         },
       ],
     },
-    signal,
-  );
+  });
   expect(context.messages.at(-1)).toMatchObject({
     role: "user",
     content: [expect.anything(), { type: "audio", data: wav.toString("base64") }],

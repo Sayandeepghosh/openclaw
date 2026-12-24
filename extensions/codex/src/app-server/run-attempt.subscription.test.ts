@@ -587,6 +587,7 @@ it.each([
   "resume-text-only",
   "resume-approved",
   "read-approved",
+  "read-frame-limit",
   "read-switched",
   "ultrafast-read",
   "resume-switched",
@@ -705,7 +706,7 @@ it.each([
       prepareInputAudio: async () => [{ mimeType: "audio/wav", data: "UklGRg==" }],
     };
   }
-  const file = path.join(params.workspaceDir, "clip.wav");
+  const file = path.join(params.workspaceDir, "d’accord.wav");
   const wav = Buffer.from(
     "524946462800000057415645666d74201000000001000100803e0000007d000002001000646174610400000001000200",
     "hex",
@@ -832,18 +833,30 @@ it.each([
   await Promise.race([run.catch(() => undefined), harness.waitForMethod("turn/start")]);
   const turns = harness.requests.filter(({ method }) => method === "turn/start");
   if (localRead) {
+    if (scenario === "read-frame-limit") {
+      Object.assign(harness.client, { maxFrameBytes: 175 });
+    }
     const reply = await harness.handleServerRequest({
       id: "read",
       method: "item/tool/call",
-      params: createDynamicToolCall("read", { path: file }),
+      params: createDynamicToolCall("read", {
+        path: scenario === "read-approved" ? file.replace("’", "'") : file,
+      }),
     });
+    if (scenario === "read-frame-limit") {
+      expect(Buffer.byteLength(JSON.stringify({ id: "read", result: reply }))).toBeLessThanOrEqual(
+        175,
+      );
+    }
     expect(reply).toEqual({
       success: true,
-      contentItems: [
+      contentItems:
         scenario === "read-approved"
-          ? { type: "inputAudio", audioUrl: `data:audio/wav;base64,${wav.toString("base64")}` }
-          : { type: "inputText", text: expect.stringContaining("Audio omitted") },
-      ],
+          ? [
+              { type: "inputText", text: expect.stringContaining("d’accord.wav") },
+              { type: "inputAudio", audioUrl: `data:audio/wav;base64,${wav.toString("base64")}` },
+            ]
+          : [{ type: "inputText", text: expect.stringContaining("Audio omitted") }],
     });
   }
   if (turns.length) {

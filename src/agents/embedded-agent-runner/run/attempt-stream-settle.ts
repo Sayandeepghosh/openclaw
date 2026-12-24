@@ -36,7 +36,6 @@ import { resolveUltrafastFallback } from "../../model-fast-mode.js";
 import { recordingMatchesAttempt } from "../../model-input.js";
 import { wrapStreamFnTextTransforms } from "../../plugin-text-transforms.js";
 import { registerProviderStreamForModel } from "../../provider-stream.js";
-import { attachReadAudio } from "../../read-audio.js";
 import { resolveModelCallUrgency } from "../../run-trigger.js";
 import type { SandboxContext } from "../../sandbox/types.js";
 import { agentSessionDeferredToolNames } from "../../sessions/agent-session-types.js";
@@ -600,6 +599,10 @@ export async function prepareEmbeddedAttemptTransport(input: {
       const prepared = await materializeProviderContext({
         ...provider,
         context,
+        readAudioOwner:
+          attempt.config?.gateway?.controlUi?.experimental?.audioRecordings === true
+            ? input.abortSignal
+            : undefined,
         supportsNativeAudio,
         supportsNativeVideo: providerInput?.includes("video"),
         imageSessionKey: promptImageSessionKey(attempt),
@@ -621,10 +624,7 @@ export async function prepareEmbeddedAttemptTransport(input: {
             : undefined,
       });
       assertRunCurrent?.();
-      return supportsNativeAudio &&
-        attempt.config?.gateway?.controlUi?.experimental?.audioRecordings === true
-        ? attachReadAudio(prepared, input.abortSignal)
-        : prepared;
+      return prepared;
     },
   );
   let deferredToolEntries: readonly { name: string }[] | undefined;

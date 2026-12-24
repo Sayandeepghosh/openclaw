@@ -1,4 +1,5 @@
 import { estimateBase64DecodedBytes, MAX_AUDIO_BYTES } from "openclaw/plugin-sdk/media-runtime";
+import { encodeCodexFrame } from "./client-message-frames.js";
 import type {
   CodexDynamicToolCallOutputContentItem,
   CodexDynamicToolCallResponse,
@@ -8,6 +9,13 @@ import type {
 type Clip = { data: Buffer; mimeType: "audio/wav" | "audio/mpeg" };
 export type ReadAudioStore = ReturnType<typeof createReadAudioStore>;
 
+export function readAudioReply(
+  response: CodexDynamicToolCallResponse,
+  item: CodexDynamicToolCallOutputContentItem,
+) {
+  return { success: true, contentItems: [...response.contentItems.slice(0, -1), item] };
+}
+
 export function createReadAudioStore() {
   const clips = new WeakMap<object, Clip>();
   let remaining = MAX_AUDIO_BYTES;
@@ -15,6 +23,7 @@ export function createReadAudioStore() {
   return {
     start(input: readonly CodexUserInput[], verifyDestination: () => Promise<void>) {
       verify = verifyDestination;
+      remaining = MAX_AUDIO_BYTES;
       for (const part of input) {
         if (part.type === "audio") {
           remaining -= estimateBase64DecodedBytes(part.url.slice(part.url.indexOf(",") + 1));
@@ -41,6 +50,7 @@ export function createReadAudioStore() {
     },
     consume: async (
       response: CodexDynamicToolCallResponse,
+      frame?: { id: string | number; maxFrameBytes?: number },
     ): Promise<CodexDynamicToolCallOutputContentItem | undefined> => {
       const clip = clips.get(response);
       if (!clip || !response.success) {
@@ -64,11 +74,24 @@ export function createReadAudioStore() {
           text: "Audio omitted: recording limit reached. Read a shorter clip in a new turn.",
         };
       }
-      remaining -= clip.data.length;
-      return {
+      const audio = {
         type: "inputAudio" as const,
         audioUrl: `data:${clip.mimeType};base64,${clip.data.toString("base64")}`,
       };
+      if (
+        frame?.maxFrameBytes &&
+        encodeCodexFrame(
+          { id: frame.id, result: readAudioReply(response, audio) },
+          frame.maxFrameBytes,
+        ) === undefined
+      ) {
+        return {
+          type: "inputText",
+          text: "Audio omitted: recording exceeds the transport frame limit. Read a shorter clip.",
+        };
+      }
+      remaining -= clip.data.length;
+      return audio;
     },
   };
 }

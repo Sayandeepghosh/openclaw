@@ -629,10 +629,9 @@ export function createCodexDynamicToolBridge(params: {
             toolName === "read" &&
             terminalType === "completed" &&
             !asyncStarted &&
-            result === rawResult &&
-            result.content.length === 1
+            result === rawResult
           ) {
-            params.readAudio?.accept(result.content[0], response);
+            params.readAudio?.accept(result.content.at(-1), response);
           }
           return response;
         },

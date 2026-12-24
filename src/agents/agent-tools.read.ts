@@ -335,7 +335,10 @@ async function executeReadWithAdaptivePaging(params: {
       );
     }
 
-    if (hasExplicitLimit && structuredContent !== undefined) {
+    if (
+      (hasExplicitLimit || (page === 0 && !pageContinuation)) &&
+      structuredContent !== undefined
+    ) {
       return pageResult;
     }
     aggregatedText += `${delimiter}${pageText}`;
