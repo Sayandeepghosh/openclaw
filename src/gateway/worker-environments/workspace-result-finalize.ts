@@ -296,7 +296,7 @@ export async function reconcileWorkspaceAfterTurn(params: {
           workspace: params.workspace,
           report: async (report) => {
             const manager = await withSessionTranscriptHydrationCaller("workspace-result", () =>
-              SessionManager.openAsync(transcriptTarget),
+              SessionManager.openAsync(transcriptTarget, undefined, { compaction: true }),
             );
             assertResultCurrent();
             await withSessionTranscriptWriteAssertion(transcriptTarget, assertResultCurrent, () =>

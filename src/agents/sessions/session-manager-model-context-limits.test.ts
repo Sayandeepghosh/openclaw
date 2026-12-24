@@ -1110,3 +1110,48 @@ it("never takes a fork's turn from a message hidden from the context", () => {
   const entry = { type: "message" as const, id: "hidden", parentId: null, timestamp: "", message };
   expect(findSessionForkTurn([entry])).toBeUndefined();
 });
+
+it.each(["compaction", "reset", "none"] as const)(
+  "appends the same entries at the same place without older history: %s",
+  async (boundary) => {
+    const append = async (limits?: { compaction: true }) => {
+      let rows: unknown[] = [];
+      await withHistory(`append-${boundary}`, async ({ scope, source }) => {
+        for (let index = 0; index < 20; index += 1) {
+          await source.appendMessageAsync(makeUserMessage(`Old question ${index}`, 1));
+        }
+        const kept = await source.appendMessageAsync(makeUserMessage("Kept question", 1));
+        assert(kept);
+        if (boundary === "compaction") {
+          await source.appendCompactionAsync("Earlier work", kept, 1_000);
+        } else if (boundary === "reset") {
+          await appendTranscriptEvent(scope, {
+            type: "reset",
+            id: "reset",
+            parentId: kept,
+            timestamp: "2026-06-27T00:00:01.000Z",
+            reason: "reset",
+            firstKeptEntryId: kept,
+          });
+        }
+        const latest = await SessionManager.openAsync(scope);
+        await latest.appendMessageAsync(makeUserMessage("Latest question", 1));
+        const before = latest.getEntries();
+        const manager = await SessionManager.openAsync(scope, undefined, limits);
+        await manager.appendMessageAsync(makeUserMessage("Blocked question", 2));
+        await manager.appendCustomMessageEntryAsync("notice", "Conflict", false);
+        const entries = (await SessionManager.openAsync(scope)).getEntries();
+        expect(entries.slice(0, before.length)).toEqual(before);
+        const position = new Map(entries.map((entry, index) => [entry.id, index]));
+        rows = entries.map(({ id, parentId, timestamp: _timestamp, ...entry }) =>
+          Object.assign(entry, "firstKeptEntryId" in entry ? { firstKeptEntryId: "kept" } : {}, {
+            at: position.get(id),
+            parentAt: parentId && position.get(parentId),
+          }),
+        );
+      });
+      return rows;
+    };
+    expect(await append({ compaction: true })).toEqual(await append());
+  },
+);

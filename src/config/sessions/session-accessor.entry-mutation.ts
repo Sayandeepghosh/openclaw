@@ -66,7 +66,6 @@ export {
 export {
   forkSessionEntryFromParentTarget,
   forkSessionTranscriptFromParent as forkSessionFromParentTranscript,
-  resolveSessionParentForkDecision,
 } from "./session-accessor.sqlite-parent-session.js";
 
 export type SessionEntryDatabasePreparationReceipt = {

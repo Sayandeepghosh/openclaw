@@ -1,6 +1,6 @@
 import type { InternalSessionEntry, SessionEntry } from "../../config/sessions.js";
 import { buildSessionForkSource } from "../../config/sessions/session-entry-lineage.js";
-import { forkSessionFromParent, resolveParentForkDecision } from "./session-fork.js";
+import { forkSessionFromParent } from "./session-fork.js";
 
 export async function prepareReplySessionParentFork(params: {
   agentId: string;
@@ -31,27 +31,25 @@ export async function prepareReplySessionParentFork(params: {
     targetSessionId: params.sessionEntry.sessionId,
     storePath: params.storePath,
   };
-  const decision = await resolveParentForkDecision(forkParams);
-  if (decision.status === "skip") {
+  const fork = await forkSessionFromParent(forkParams);
+  if (fork.status === "too-large") {
     params.warn(
       `skipping parent fork (parent too large): parentKey=${params.parentSessionKey} → sessionKey=${params.sessionKey} ` +
-        `parentTokens=${decision.parentTokens} maxTokens=${decision.maxTokens}`,
+        `parentTokens=${fork.decision.parentTokens} maxTokens=${fork.decision.maxTokens}`,
     );
     return { ...params.sessionEntry, forkedFromParent: true };
   }
-  const fork = await forkSessionFromParent(forkParams);
-  if (!fork) {
+  if (fork.status !== "created") {
     throw new Error("Could not copy the parent conversation. Please try again.");
   }
   params.warn(
-    `forking from parent session: parentKey=${params.parentSessionKey} → sessionKey=${params.sessionKey} ` +
-      `parentTokens=${decision.parentTokens ?? "unknown"}`,
+    `forking from parent session: parentKey=${params.parentSessionKey} → sessionKey=${params.sessionKey}`,
   );
   const forkedEntry: InternalSessionEntry = {
     ...params.sessionEntry,
     resumeAfterRestart: undefined,
     abortedLastRun: false,
-    sessionId: fork.sessionId,
+    sessionId: fork.transcript.sessionId,
     nativeRuntimeConsent: undefined,
     lifecycleRunId: undefined,
     lastRunId: undefined,

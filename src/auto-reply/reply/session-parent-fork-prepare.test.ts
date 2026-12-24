@@ -2,8 +2,10 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { InternalSessionEntry } from "../../config/sessions.js";
 
 const forkMocks = vi.hoisted(() => ({
-  forkSessionFromParent: vi.fn(async () => ({ sessionId: "forked-session" })),
-  resolveParentForkDecision: vi.fn(async () => ({ status: "fork" })),
+  forkSessionFromParent: vi.fn(async () => ({
+    status: "created",
+    transcript: { sessionId: "forked-session" },
+  })),
 }));
 
 vi.mock("./session-fork.js", () => forkMocks);

@@ -252,6 +252,32 @@ it("seeds a fresh isolated runtime with prior work without replaying it after re
   );
 });
 
+it("returns the messages of a compacted chat without loading its older history", async () => {
+  await withPersistenceFixture("compacted-native-session", async (client) => {
+    const target = client.params.sessionTarget!;
+    const source = await SessionManager.openAsync(target, client.params.workspaceDir);
+    for (let index = 0; index < 20; index += 1) {
+      await source.appendMessageAsync({ role: "user", content: `old ${index}`, timestamp: 1 });
+    }
+    const kept = await source.appendMessageAsync({ role: "user", content: "kept", timestamp: 2 });
+    await source.appendCompactionAsync("Earlier work", kept!, 1_000);
+    const open = vi.spyOn(SessionManager, "openAsync");
+    let result: Awaited<ReturnType<typeof client.run>>;
+    try {
+      result = await client.run({ prompt: "Continue." });
+      expect(open.mock.calls.every((args) => args[2] !== undefined)).toBe(true);
+    } finally {
+      open.mockRestore();
+    }
+    const full = (await SessionManager.openAsync(target)).buildSessionContext().messages;
+    expect(result.messagesSnapshot).toEqual(full);
+    expect(result.messagesSnapshot).toEqual(
+      expect.arrayContaining([expect.objectContaining({ content: "kept" })]),
+    );
+    expect(JSON.stringify(result.messagesSnapshot)).not.toContain("old 1");
+  });
+});
+
 it("retains immutable forwarding bindings across policy changes and permits explicit reset", async () => {
   let forwarding = { gatewayTools: true, mcpServers: true };
   await withPersistenceFixture(

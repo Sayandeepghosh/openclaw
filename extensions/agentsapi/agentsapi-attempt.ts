@@ -630,7 +630,10 @@ export async function runAgentsApiAttempt(
     sessionFileUsed: params.sessionFile,
     agentHarnessId: "agentsapi",
     messagesSnapshot: (
-      await SessionManager.openAsync(target, params.workspaceDir)
+      await SessionManager.openModelContextAsync(target, {
+        cwd: params.workspaceDir,
+        forkRead: "history",
+      })
     ).buildSessionContext().messages,
     assistantTexts:
       reply?.lastAssistant?.content

@@ -259,7 +259,7 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async ({ sessionKey }: ForkSessionParamsForTest) => {
       const sessionId = `forked-session-${++sessionForkMocks.nextSessionId}`;
-      return { sessionId, sessionFile: sessionKey };
+      return { status: "created", transcript: { sessionId, sessionFile: sessionKey } };
     });
 });
 afterEach(() => {
@@ -673,6 +673,10 @@ describe("initSessionState thread forking", () => {
     const cfg = {
       session: { store: storePath },
     } as OpenClawConfig;
+    sessionForkMocks.forkSessionFromParent.mockResolvedValueOnce({
+      status: "too-large",
+      decision: { parentTokens: 170_000, maxTokens: 100_000 },
+    });
 
     const result = await initSessionState({
       ctx: {

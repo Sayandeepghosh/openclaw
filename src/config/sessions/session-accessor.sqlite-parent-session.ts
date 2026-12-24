@@ -8,8 +8,6 @@ import type {
 } from "./session-accessor.sqlite-contract.js";
 import {
   buildForkedChildTranscriptEvents,
-  estimateParentForkPromptTokens,
-  planParentForkDecision,
   resolveParentForkSourceTranscript,
   resolveParentForkLimitDecision,
   type ParentForkSourceTranscript,
@@ -31,11 +29,9 @@ import {
 } from "./session-parent-fork-memory.js";
 import { forkParentEntryInWorker, forkParentTranscriptInWorker } from "./session-parent-fork.js";
 import type { ParentForkEntryPatch, ParentForkEntryParams } from "./session-parent-fork.types.js";
-import { loadSessionTranscriptEvents } from "./session-transcript-events.js";
 import { withSessionTranscriptHydrationCaller } from "./session-transcript-hydration-caller.js";
 import { prepareSessionTranscriptHydration } from "./session-transcript-hydration.js";
 import { normalizeStoreSessionKey } from "./store-entry.js";
-import type { SessionEntry } from "./types.js";
 
 export async function prepareSessionForkTranscript(
   input: ForkSessionFromParentTranscriptParams & { sessionActor?: SessionActorStorageBinding },
@@ -137,6 +133,11 @@ export async function prepareSessionForkTranscript(
 export async function forkSessionTranscriptFromParent(
   params: ForkSessionFromParentTranscriptParams,
 ): Promise<ForkSessionFromParentTranscriptResult> {
+  // The stored token count can refuse a large parent before anything reads its transcript.
+  const decision = resolveParentForkLimitDecision(params, null);
+  if (decision) {
+    return { status: "too-large", decision };
+  }
   const assertCurrent = () => params.commitGuard?.();
   const authority = { assertCurrent, authorize() {} };
   const scope = { ...params, sessionKey: params.parentSessionKey };
@@ -188,48 +189,4 @@ export async function forkSessionEntryFromParentTargetWithPatch(
     return memory;
   }
   return forkParentEntryInWorker(params, patch);
-}
-
-export async function resolveSessionParentForkDecision(params: {
-  parentEntry: SessionEntry;
-  parentSessionKey?: string;
-  storePath: string;
-}): Promise<SessionParentForkDecision> {
-  const parentSessionId =
-    typeof params.parentEntry.sessionId === "string" ? params.parentEntry.sessionId : "";
-  if (parentSessionId.length === 0) {
-    return planParentForkDecision(params.parentEntry);
-  }
-  const parentEntry = structuredClone(params.parentEntry);
-  const authority = { assertCurrent() {}, authorize() {} };
-  const scope = { ...params, sessionKey: params.parentSessionKey, sessionId: parentSessionId };
-  const captured = captureSessionActorStorageOwner(scope, authority);
-  const source = captured
-    ? ((await withSessionActorStorage(
-        scope,
-        {
-          authority,
-          lifetime: {
-            assertCurrent: () => authority.assertCurrent(),
-            assertReadable: () => authority.assertCurrent(),
-          },
-        },
-        (memory) =>
-          memory.actor.storage.read(
-            {
-              type: "session.parentFork.source",
-              input: { sessionId: parentSessionId },
-            },
-            memory.authority,
-          ),
-      )) ?? null)
-    : resolveParentForkSourceTranscript(
-        await withSessionTranscriptHydrationCaller("parent-fork", () =>
-          loadSessionTranscriptEvents({
-            storePath: params.storePath,
-            sessionId: parentSessionId,
-          }),
-        ),
-      );
-  return planParentForkDecision(parentEntry, estimateParentForkPromptTokens(source));
 }

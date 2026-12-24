@@ -511,15 +511,23 @@ export async function persistAbortedPartial(params: {
         activeWriterRunId: snapshot.runId,
       },
     };
-    const manager = await withoutSessionTranscriptReadFence(() =>
-      withSessionTranscriptHydrationCaller("correction", () => SessionManager.openAsync(target)),
+    const context = await withoutSessionTranscriptReadFence(() =>
+      SessionManager.openModelContextAsync(target, { forkRead: "history" }),
     );
-    const messages = manager.buildSessionContext().messages;
+    const messages = context.buildSessionContext().messages;
     const start = messages.findLastIndex((message) => message.role === "user");
-    for (const result of repairToolUseResultPairing(messages.slice(Math.max(0, start)), {
+    const { added } = repairToolUseResultPairing(messages.slice(Math.max(0, start)), {
       missingToolResultText: params.missingToolResultText,
-    }).added) {
-      await manager.appendMessageAsync(result);
+    });
+    if (added.length > 0) {
+      const manager = await withoutSessionTranscriptReadFence(() =>
+        withSessionTranscriptHydrationCaller("correction", () =>
+          SessionManager.openAsync(target, undefined, { compaction: true }),
+        ),
+      );
+      for (const result of added) {
+        await manager.appendMessageAsync(result);
+      }
     }
     if (!snapshot.value.message.trim()) {
       return undefined;

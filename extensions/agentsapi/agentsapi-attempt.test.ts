@@ -458,7 +458,10 @@ it.for(["same run", "new run", "reset binding", "cancelled", "revoked"] as const
     }
     const retried = await fixture.run();
 
-    expect(historyReads).toHaveBeenCalledTimes(retryScope === "same run" ? 0 : 1);
+    const finalReads = historyReads.mock.calls.filter(([, options]) => options?.forkRead);
+    expect(finalReads).toHaveLength(1);
+    // Every other read prepares the prompt.
+    expect(historyReads).toHaveBeenCalledTimes(retryScope === "same run" ? 1 : 2);
     expect(retried.terminal).toEqual({ kind: "ok" });
     expect(retried.assistantTexts).toEqual([answerText]);
     expect(histories[1]).toEqual(priorHistory);

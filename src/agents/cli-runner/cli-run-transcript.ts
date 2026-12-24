@@ -722,7 +722,7 @@ export async function persistCliRunBlock(
           write.assertCurrent,
           async () => {
             const manager = await withSessionTranscriptHydrationCaller("cli-context", () =>
-              SessionManager.openAsync(write.readScope),
+              SessionManager.openAsync(write.readScope, undefined, { compaction: true }),
             );
             write.assertCurrent();
             await manager.appendMessageAsync(redactedUserMessage);

@@ -45,7 +45,6 @@ import {
   replaceSessionEntrySync,
   replaceTranscriptSuffixEventsSync as replaceSuffix,
   resetSessionEntryLifecycle,
-  resolveSessionParentForkDecision,
   rewindSessionToMessage,
   switchSessionBranch,
 } from "./session-accessor.js";
@@ -408,7 +407,6 @@ const actions = [
   "parent fork",
   "cross-store parent fork",
   "parent entry fork",
-  "parent decision",
 ] as const;
 type Action = (typeof actions)[number];
 
@@ -478,8 +476,6 @@ async function runAction(action: Action, fixture: Fixture) {
         sessionTarget: { canonicalKey: "agent:main:child", storeKeys: ["agent:main:child"] },
         fallbackEntry: { sessionId: "child-initial", updatedAt: 2 },
       });
-    case "parent decision":
-      return resolveSessionParentForkDecision({ parentEntry: entry, storePath: scope.storePath });
   }
   return action satisfies never;
 }
@@ -1312,12 +1308,6 @@ describe("cold current transcript lifecycle", () => {
   it.each(actions)("preserves exact history through %s", async (action) => {
     const fixture = await createColdCurrentSession();
     const result = await runAction(action, fixture);
-    if (action === "parent decision") {
-      expect(result).toMatchObject({ status: "fork" });
-      expect(coldDescriptor(fixture)).toEqual(fixture.descriptor);
-      expect(await loadTranscriptEvents(fixture.scope)).toEqual(fixture.original);
-      return;
-    }
     if (action === "reset" || action === "batched reset") {
       expect(result).toMatchObject({ sessionId: "reset-next" });
     } else if (action === "fork" || action === "rewind") {

@@ -527,7 +527,7 @@ export function resolveParentForkLimitDecision(
     ForkSessionFromParentTranscriptParams,
     "enforceTokenLimit" | "forkFrom" | "maxTokens" | "parentEntry"
   >,
-  source: ParentForkSourceTranscript,
+  source: ParentForkSourceTranscript | null,
   readEvent: (event: TranscriptEvent) => TranscriptEvent = (event) => event,
 ): Extract<SessionParentForkDecision, { status: "skip" }> | undefined {
   if (!params.enforceTokenLimit) {

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   appendTranscriptEvent,
   appendTranscriptMessage,
@@ -17,6 +17,7 @@ import {
   toDatabaseOptions,
 } from "../../config/sessions/session-accessor.sqlite-scope.js";
 import { replaceTranscriptEvents } from "../../config/sessions/session-accessor.sqlite-transcript-write.test-support.js";
+import { loadSessionTranscriptEvents } from "../../config/sessions/session-transcript-events.js";
 import {
   SESSION_TOTAL_TOKENS_VERSION,
   type InternalSessionEntry,
@@ -30,9 +31,10 @@ import {
   forkSessionEntryFromParent,
   forkSessionFromParent,
   MODEL_SELECTION_LOCKED_PARENT_FORK_MESSAGE,
-  resolveParentForkDecision,
 } from "./session-fork.js";
 import { prepareReplySessionParentFork } from "./session-parent-fork-prepare.js";
+
+vi.mock("../../config/sessions/session-transcript-events.js", { spy: true });
 
 const sessionDirs = useSessionStoreTempDirs(afterAll, "openclaw-session-fork-boundary-");
 
@@ -57,6 +59,16 @@ function replaceParentTranscript(
   );
 }
 
+async function decideReplyFork(params: { parentEntry: InternalSessionEntry; storePath: string }) {
+  const result = await forkSessionFromParent({
+    ...params,
+    agentId: "main",
+    parentSessionKey: "agent:main:main",
+    sessionKey: "agent:main:reply-child",
+  });
+  return result.status === "too-large" ? result.decision : { status: result.status };
+}
+
 describe("forkSessionEntryFromParent", () => {
   it("rejects model-selection-locked parent context", async () => {
     const parentEntry = {
@@ -64,9 +76,6 @@ describe("forkSessionEntryFromParent", () => {
       modelSelectionLocked: true,
       updatedAt: 1,
     };
-    await expect(
-      resolveParentForkDecision({ parentEntry, storePath: "/tmp/unused-sessions.json" }),
-    ).rejects.toThrow(MODEL_SELECTION_LOCKED_PARENT_FORK_MESSAGE);
     await expect(
       forkSessionFromParent({
         agentId: "main",
@@ -316,7 +325,7 @@ describe("forkSessionEntryFromParent", () => {
       },
     ]);
 
-    await expect(resolveParentForkDecision({ parentEntry, storePath })).resolves.toMatchObject({
+    await expect(decideReplyFork({ parentEntry, storePath })).resolves.toMatchObject({
       status: "skip",
       reason: "parent-too-large",
       parentTokens: expect.any(Number),
@@ -353,12 +362,8 @@ describe("forkSessionEntryFromParent", () => {
       },
     ]);
 
-    const decision = await resolveParentForkDecision({ parentEntry, storePath });
-    expect(decision).toMatchObject({ status: "fork", parentTokens: expect.any(Number) });
-    if (decision.status !== "fork" || decision.parentTokens === undefined) {
-      throw new Error("expected a transcript-estimated fork decision");
-    }
-    expect(decision.parentTokens).toBeLessThan(parentEntry.totalTokens);
+    // The billing buckets add up to more than the fork limit.
+    expect(await decideReplyFork({ parentEntry, storePath })).toEqual({ status: "created" });
   });
 
   it("uses exact SQLite context usage instead of stale cached totals", async () => {
@@ -421,7 +426,7 @@ describe("forkSessionEntryFromParent", () => {
       },
     ]);
 
-    await expect(resolveParentForkDecision({ parentEntry, storePath })).resolves.toMatchObject({
+    await expect(decideReplyFork({ parentEntry, storePath })).resolves.toMatchObject({
       status: "skip",
       reason: "parent-too-large",
       parentTokens: 163_978,
@@ -481,10 +486,7 @@ describe("forkSessionEntryFromParent", () => {
         parentEntry,
       );
 
-      await expect(resolveParentForkDecision({ parentEntry, storePath })).resolves.toMatchObject({
-        status: "fork",
-        parentTokens: 10_000,
-      });
+      expect(await decideReplyFork({ parentEntry, storePath })).toEqual({ status: "created" });
       const result = await forkSessionEntryFromParent({
         agentId: "main",
         parentSessionKey,
@@ -619,7 +621,7 @@ describe("forkSessionEntryFromParent", () => {
         totalTokensVersion: SESSION_TOTAL_TOKENS_VERSION,
       });
 
-      await expect(resolveParentForkDecision({ parentEntry, storePath })).resolves.toMatchObject({
+      await expect(decideReplyFork({ parentEntry, storePath })).resolves.toMatchObject({
         status: "skip",
         reason: "parent-too-large",
       });
@@ -729,4 +731,73 @@ it("rejects an unavailable parent transcript instead of continuing without it", 
   ).rejects.toThrow("Could not copy the parent conversation");
   expect(await loadTranscriptEvents({ ...scope, sessionId: child.sessionId })).toEqual([]);
   expect(loadSessionEntry(scope)?.sessionId).toBe(child.sessionId);
+});
+
+it.each([
+  { name: "missing count at the limit", used: 100_000, forks: true },
+  { name: "missing count over the limit", used: 100_001, forks: false },
+  { name: "outdated high count", used: 100_000, stored: 900_000, fresh: false, forks: true },
+  { name: "outdated low count", used: 100_001, stored: 5, fresh: false, forks: false },
+  { name: "current count at the limit", used: 100_000, stored: 100_000, fresh: true, forks: true },
+  { name: "current count over the limit", used: 5, stored: 100_001, fresh: true, forks: false },
+  { name: "grown past a current count", used: 100_001, stored: 5, fresh: true, forks: false },
+])("decides a reply fork without loading the parent: $name", async (testCase) => {
+  const { used, stored, fresh, forks } = testCase;
+  const root = sessionDirs.make();
+  const storePath = path.join(root, "sessions.json");
+  const parentSessionKey = "agent:main:main";
+  const parent: InternalSessionEntry = {
+    sessionId: "parent-session",
+    updatedAt: 1,
+    totalTokens: stored,
+    totalTokensFresh: fresh,
+    totalTokensVersion: SESSION_TOTAL_TOKENS_VERSION,
+  };
+  const timestamp = "2026-06-27T00:00:01.000Z";
+  const answer = (id: string, parentId: string | null, totalTokens: number) => ({
+    type: "message",
+    id,
+    parentId,
+    timestamp,
+    message: {
+      role: "assistant",
+      content: id,
+      usage: { contextUsage: { state: "available", totalTokens } },
+    },
+  });
+  await replaceParentTranscript(root, storePath, parent.sessionId, [
+    answer("compacted", null, 700_000),
+    {
+      type: "compaction",
+      id: "boundary",
+      parentId: "compacted",
+      timestamp,
+      summary: "Earlier work",
+      firstKeptEntryId: "boundary",
+      tokensBefore: 700_000,
+    },
+    answer("latest", "boundary", used),
+  ]);
+  const child = { sessionId: "child-session", updatedAt: 2 };
+  vi.mocked(loadSessionTranscriptEvents).mockClear();
+  const result = await prepareReplySessionParentFork({
+    agentId: "main",
+    storePath,
+    sessionKey: "agent:main:child",
+    parentSessionKey,
+    sessionEntry: child,
+    alreadyForked: false,
+    readEntry: () => parent,
+    warn: () => {},
+  });
+  expect(loadSessionTranscriptEvents).not.toHaveBeenCalled();
+  expect(result.forkedFromParent).toBe(true);
+  expect(Object.hasOwn(result, "forkSource")).toBe(forks);
+  const copied = await loadTranscriptEvents({
+    agentId: "main",
+    storePath,
+    sessionKey: "agent:main:child",
+    sessionId: child.sessionId,
+  });
+  expect(copied.length > 0).toBe(forks);
 });

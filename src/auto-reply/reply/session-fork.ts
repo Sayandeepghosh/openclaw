@@ -1,10 +1,9 @@
 import { resolveSessionStorePathCore } from "../../config/sessions/paths.js";
 import {
   forkSessionFromParentTranscript,
-  resolveSessionParentForkDecision,
   type ForkSessionEntryFromParentTargetParams,
   type ForkSessionEntryFromParentTargetResult,
-  type SessionParentForkDecision,
+  type ForkSessionFromParentTranscriptResult,
 } from "../../config/sessions/session-accessor.js";
 import {
   forkSessionEntryFromParentTargetWithPatch,
@@ -58,17 +57,6 @@ function resolveParentForkStorePath(
   );
 }
 
-export async function resolveParentForkDecision(
-  params: ParentForkDecisionParams,
-): Promise<SessionParentForkDecision> {
-  assertModelSelectionUnlocked(params.parentEntry, MODEL_SELECTION_LOCKED_PARENT_FORK_MESSAGE);
-  return await resolveSessionParentForkDecision({
-    parentEntry: params.parentEntry,
-    parentSessionKey: params.parentSessionKey,
-    storePath: resolveParentForkStorePath(params),
-  });
-}
-
 function resolveParentForkParams(params: ForkSessionFromParentParams) {
   assertModelSelectionUnlocked(params.parentEntry, MODEL_SELECTION_LOCKED_PARENT_FORK_MESSAGE);
   return {
@@ -86,9 +74,11 @@ function resolveParentForkParams(params: ForkSessionFromParentParams) {
 
 export async function forkSessionFromParent(
   params: ForkSessionFromParentParams,
-): Promise<{ sessionId: string; sessionFile: string } | null> {
-  const fork = await forkSessionFromParentTranscript(resolveParentForkParams(params));
-  return fork.status === "created" ? fork.transcript : null;
+): Promise<ForkSessionFromParentTranscriptResult> {
+  return await forkSessionFromParentTranscript({
+    ...resolveParentForkParams(params),
+    enforceTokenLimit: true,
+  });
 }
 
 export type SessionForkAdmission =

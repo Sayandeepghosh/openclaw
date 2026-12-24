@@ -272,7 +272,9 @@ it("keeps the native target captured before the caller changes its request", asy
       storePath: "/synthetic/successor",
     };
   });
-  expect(mocks.open).toHaveBeenCalledExactlyOnceWith({ ...target, env: capturedEnv });
+  expect(mocks.open).toHaveBeenCalledExactlyOnceWith({ ...target, env: capturedEnv }, undefined, {
+    compaction: true,
+  });
   expect(mocks.append).toHaveBeenCalledOnce();
 });
 
@@ -297,7 +299,11 @@ it.each(["retired ownership", "changed ambient environment"])(
     if (retired) {
       expectNoWrite();
     } else {
-      expect(mocks.open).toHaveBeenCalledExactlyOnceWith({ ...target, env: capturedEnv });
+      expect(mocks.open).toHaveBeenCalledExactlyOnceWith(
+        { ...target, env: capturedEnv },
+        undefined,
+        { compaction: true },
+      );
       expect(mocks.append).toHaveBeenCalledOnce();
     }
   },
