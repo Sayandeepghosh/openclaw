@@ -28,6 +28,7 @@ import {
   getReplyPayloadMetadata,
   hasExplicitReplyTarget,
   hasReplyPayloadSpeechContent,
+  isRenderablePayload,
   isReplyPayloadTerminalContent,
   type ReplyDeliveryContext,
 } from "../reply-payload.js";
@@ -120,7 +121,8 @@ export function filterMessagingToolMediaDuplicates(params: {
 export async function omitUnchangedSentMedia(payload: ReplyPayload, workspaceDir: string) {
   const digests = getReplyPayloadMetadata(payload)?.sentMediaDigests;
   const sentMediaUrls: string[] = [];
-  for (const url of (!hasExplicitReplyTarget(payload) && digests && payload.mediaUrls) || []) {
+  const sendWhole = hasExplicitReplyTarget(payload) || hasReplyPayloadSpeechContent(payload);
+  for (const url of (!sendWhole && payload.mediaUrls) || []) {
     const file = path.resolve(workspaceDir, normalizeMediaReferenceForComparison(url));
     if (await matchesSentMediaDigest(file, digests?.get(file))) {
       sentMediaUrls.push(url);
@@ -352,7 +354,7 @@ export function filterMessagingToolReplyPayload(
     const payloads = filterMessagingToolMediaDuplicates({
       payloads: [params.payload],
       sentMediaUrls: normalizedSentMediaUrls,
-    }).filter((payload) => payload === params.payload || hasReplyPayloadContent(payload));
+    }).filter((payload) => payload === params.payload || isRenderablePayload(payload));
     const remaining =
       sentTexts.length === 0
         ? payloads

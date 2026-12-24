@@ -429,7 +429,7 @@ const earlyFileCases: {
   to?: string;
   answers?: string[];
   asVoice?: true;
-  rewrite?: true;
+  rewrite?: string;
   remove?: true;
   partial?: true;
   unhashed?: true;
@@ -438,7 +438,17 @@ const earlyFileCases: {
 }[] = [
   { name: "the unchanged file", expected: [] },
   { name: "the unchanged file as a voice message", asVoice: true, expected: [] },
-  { name: "a rewritten file", rewrite: true, expected: [{ mediaUrls: ["report.ogg"] }] },
+  { name: "a rewritten file", rewrite: "newer", expected: [{ mediaUrls: ["report.ogg"] }] },
+  {
+    name: "a rewritten file of another size",
+    rewrite: "a longer version",
+    expected: [{ mediaUrls: ["report.ogg"] }],
+  },
+  {
+    name: "the unchanged file with tagged speech",
+    answers: ["[[tts:text]]Spoken.[[/tts:text]]\nMEDIA:report.ogg"],
+    expected: [{ text: expect.stringContaining("Spoken.") }],
+  },
   { name: "a deleted file", remove: true, expected: [{ mediaUrls: ["report.ogg"] }] },
   {
     name: "a file sent to another chat",
@@ -544,7 +554,7 @@ it.each([false, true].flatMap((streaming) => earlyFileCases.map((row) => ({ stre
         expect(turn.subscription.getMessagingToolSentTargets()).toHaveLength(1),
       );
       if (rewrite) {
-        await fs.writeFile(report, "newer");
+        await fs.writeFile(report, rewrite);
       }
       if (remove) {
         await fs.rm(report);

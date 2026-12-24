@@ -39,7 +39,6 @@ export async function findRewrittenSentMedia(owner: object & SentMediaDigests): 
 
 export async function matchesSentMediaDigest(filePath: string, sent = ""): Promise<boolean> {
   const file = sent && (await fs.stat(filePath).catch(() => undefined));
-  return file && file.isFile()
-    ? sent.endsWith(`:${await sha256File(filePath).catch(() => undefined)}`)
-    : false;
+  const sameSize = file && file.isFile() && sent.startsWith(`${file.size}:`);
+  return sameSize ? sent.endsWith(`:${await sha256File(filePath).catch(() => undefined)}`) : false;
 }

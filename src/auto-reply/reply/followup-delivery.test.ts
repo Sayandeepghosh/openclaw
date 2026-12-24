@@ -284,6 +284,12 @@ describe("resolveFollowupDeliveryDecision", () => {
       unanswered: true,
       outcome: "missing",
     },
+    {
+      name: "a file with speech that was not sent yet",
+      media: ["https://example.com/a.pdf"],
+      speech: true,
+      outcome: "speech",
+    },
   ] as {
     name: string;
     media?: string[];
@@ -292,12 +298,24 @@ describe("resolveFollowupDeliveryDecision", () => {
     partial?: true;
     failed?: true;
     unanswered?: true;
+    speech?: true;
     steer?: true;
     stateless?: true;
     outcome: string;
   }[])(
     "settles a queued reply that repeats $name as $outcome",
-    async ({ media, text, caption = text, partial, failed, unanswered, steer, stateless, outcome }) => {
+    async ({
+      media,
+      text,
+      caption = text,
+      partial,
+      failed,
+      unanswered,
+      speech,
+      steer,
+      stateless,
+      outcome,
+    }) => {
       const execution = createSettledExecution(text ?? "");
       Object.assign(execution.outcome.result, {
         sourceReplyDeliveryState: stateless ? undefined : "missing",
@@ -307,12 +325,22 @@ describe("resolveFollowupDeliveryDecision", () => {
           ? []
           : [{ ...sourceReplyTarget, text: caption, mediaUrls: media, partialDelivery: partial }],
       });
-      const payloads = !unanswered && (text || media) ? [{ text, mediaUrls: media }] : [];
+      const payload = setReplyPayloadMetadata(
+        { text, mediaUrls: media },
+        speech ? { tts: { tagged: true, text: "Spoken." } } : {},
+      );
+      const payloads = !unanswered && (text || media) ? [payload] : [];
       const turn = createTurn();
       if (steer) {
         noteReplyOperationSteeredUserInput(turn.operation);
       }
       const decision = await decide(turn, execution, createAccounting(payloads));
+      if (outcome === "speech") {
+        const [reply] = decision.kind === "deliver" ? decision.payloads : [];
+        expect(reply?.mediaUrls).toBeUndefined();
+        expect(getReplyPayloadMetadata(reply ?? {})?.tts?.text).toBe("Spoken.");
+        return;
+      }
       expect(decision).toMatchObject(
         outcome === "deduped"
           ? silent
