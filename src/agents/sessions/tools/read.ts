@@ -231,7 +231,11 @@ export interface ReadToolOptions {
   maxBytes?: number;
   modelBudget?: ToolResultBudget;
   modelHasVision?: boolean;
-  onReadAudio?: (clip: { data: Buffer; mimeType: "audio/wav" | "audio/mpeg" }) => TextContent;
+  onReadAudio?: (clip: {
+    data: Buffer;
+    mimeType: "audio/wav" | "audio/mpeg";
+    path?: string;
+  }) => TextContent;
 }
 
 type ReadRenderArgs = {
@@ -614,7 +618,7 @@ function createReadToolDefinitionInternal(
                         buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.length),
                       )
                     : buffer;
-                block = options.onReadAudio({ data, mimeType: attachment.mime });
+                block = options.onReadAudio({ data, mimeType: attachment.mime, path });
               }
               return {
                 content: note ? [{ type: "text", text: note }, block] : [block],

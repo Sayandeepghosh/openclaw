@@ -113,7 +113,10 @@ export function projectReadAudio(
           }
         });
         content.push(
-          { type: "text", text: `Recording from tool result ${message.toolCallId}:` },
+          {
+            type: "text",
+            text: `Recording from tool result ${message.toolCallId}${clip.path ? ` (${JSON.stringify(clip.path)})` : ""}:`,
+          },
           audio,
         );
       }

@@ -379,6 +379,7 @@ export function createCodexAttemptServerRequestController(
           recordDynamicToolResult({ call, response, durationMs: toolDurationMs });
         }
         const audio = await toolBridge.readAudio?.consume(response, {
+          signal,
           id: request.id,
           maxFrameBytes: resourceState.client.maxFrameBytes,
         });

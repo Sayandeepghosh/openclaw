@@ -319,8 +319,13 @@ export async function buildDynamicTools(
     const readableAllToolProjection = filterProviderNormalizableTools(allTools);
     preNormalizationDiagnostics.push(...readableAllToolProjection.diagnostics);
     const readableAllTools = [...readableAllToolProjection.tools];
+    if (resolveCodexRecordingReader(params.hostCapabilities)) {
+      const read = readableAllTools.find((tool) => tool.name === "read");
+      if (read) {
+        read.catalogMode = "direct-only";
+      }
+    }
     const normallyProfiledTools = filterCodexDynamicTools(readableAllTools, input.pluginConfig, {
-      readAudio: Boolean(resolveCodexRecordingReader(params.hostCapabilities)),
       disabledNativeSurface:
         input.nativeToolSurfaceEnabled === false
           ? {

@@ -7,6 +7,7 @@ export async function classifyReadAttachment(buffer: Buffer) {
       : await classifyAttachmentBytes({ buffer });
   if (
     attachment.class === "audio" &&
+    attachment.mime !== "audio/wav" &&
     (buffer[0] ?? 0) < 128 &&
     !buffer.subarray(0, 16).some((byte) => byte < 32 && byte !== 9 && byte !== 10 && byte !== 13)
   ) {
@@ -29,7 +30,10 @@ export async function hasAudioSamples(buffer: Buffer, mimeType: "audio/wav" | "a
     return (
       format.container === "WAVE" &&
       buffer.readUInt32LE(4) + 8 <= buffer.length &&
-      (format.numberOfSamples ?? 0) >= 1
+      Number.isFinite(format.numberOfSamples) &&
+      (format.numberOfSamples ?? 0) >= 1 &&
+      (format.sampleRate ?? 0) > 0 &&
+      (format.numberOfChannels ?? 0) > 0
     );
   } catch {
     return false;

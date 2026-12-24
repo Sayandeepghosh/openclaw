@@ -202,7 +202,12 @@ console.log("headless-read-ok");`,
     const { filePath, tool } = await fileFixture("clip", wav, { onReadAudio });
     await fs.truncate(filePath, 16 * 1024 * 1024 + 1);
     expect(textContent(await executeRead(tool, { path: "clip" }))).toContain("16 MiB");
+    const streaming = Buffer.from(wav);
+    streaming.writeUInt32LE(0xffffffff, 4);
+    streaming.writeUInt32LE(0xffffffff, 40);
     for (const bytes of [
+      streaming,
+      Buffer.from("524946460e0000005741564564617461020000000000", "hex"),
       Buffer.from("caff\x00\x01\x00\x00desc"),
       wav.subarray(0, 44),
       frame.subarray(0, 4),

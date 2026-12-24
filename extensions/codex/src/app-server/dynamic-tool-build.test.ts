@@ -185,10 +185,10 @@ it("omits unverified recordings and counts submitted and parallel audio against 
   const store = createReadAudioStore((marker) =>
     Buffer.isBuffer(marker) ? { data: marker, mimeType: "audio/wav" } : undefined,
   );
-  const read = (size: number, maxFrameBytes?: number) => {
+  const read = (size: number, maxFrameBytes?: number, signal?: AbortSignal) => {
     const response = { success: true, contentItems: [] };
     store.accept(Buffer.alloc(size), response);
-    return store.consume(response, { id: "🎤", maxFrameBytes });
+    return store.consume(response, { id: "🎤", maxFrameBytes, signal });
   };
   const input = [{ type: "audio" as const, url: "data:audio/wav;base64,UklGRg==" }];
   store.start(input, async () => {});
@@ -208,6 +208,10 @@ it("omits unverified recordings and counts submitted and parallel audio against 
     type: "inputText",
     text: expect.stringContaining("frame limit"),
   });
+  const cancelled = new AbortController();
+  const pending = read(4, limit, cancelled.signal);
+  cancelled.abort();
+  expect(await pending).toBeUndefined();
   expect(await read(4, limit)).toEqual(audio);
   const [first, second] = await Promise.all([read(16 * 1024 * 1024 - 8), read(1)]);
   expect(first?.type).toBe("inputAudio");
@@ -228,6 +232,12 @@ it("delivers a native read clip once without exposing audio to middleware or acc
   );
   const tools = await buildTools();
   const bridge = createBridge(tools, { readAudio });
+  expect(bridge.specs).toContainEqual(
+    namespaceSpec(
+      CODEX_OPENCLAW_DIRECT_DYNAMIC_TOOL_NAMESPACE,
+      expect.arrayContaining([expect.objectContaining({ name: "read" })]),
+    ),
+  );
   const observed: unknown[] = [];
   installResultMiddleware(async ({ result }) => {
     observed.push(result);

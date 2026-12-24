@@ -42,13 +42,16 @@ export function createReadAudioStore(take: (marker: object) => Clip | undefined)
     },
     consume: async (
       response: CodexDynamicToolCallResponse,
-      frame?: { id: string | number; maxFrameBytes?: number },
+      frame?: { id: string | number; maxFrameBytes?: number; signal?: AbortSignal },
     ): Promise<CodexDynamicToolCallOutputContentItem | undefined> => {
       const clip = clips.get(response);
       if (!clip || !response.success) {
         return undefined;
       }
       clips.delete(response);
+      if (frame?.signal?.aborted) {
+        return undefined;
+      }
       try {
         if (!verify) {
           throw new Error("Recording destination unavailable");
@@ -63,6 +66,9 @@ export function createReadAudioStore(take: (marker: object) => Clip | undefined)
           type: "inputText" as const,
           text: `Audio omitted: ${guidance}`,
         };
+      }
+      if (frame?.signal?.aborted) {
+        return undefined;
       }
       if (clip.data.length > remaining) {
         return {

@@ -190,7 +190,7 @@ it("gives Code Mode the target's details whatever the dispatch text says", async
   expect(dispatched.details.result.details).toEqual(details);
 });
 
-it("delivers the recording from a catalog read through dispatch_action", async () => {
+it("pairs dispatched and parallel Code Mode recordings with their requested files", async () => {
   const { createReadTool } = await import("./sessions/tools/read.js");
   const { createReadAudioReceiver } = await import("./read-audio.js");
   const { signal } = new AbortController();
@@ -201,16 +201,25 @@ it("delivers the recording from a catalog read through dispatch_action", async (
   const root = await fs.mkdtemp(join(os.tmpdir(), "catalog-read-"));
   onTestFinished(() => fs.rm(root, { recursive: true, force: true }));
   await fs.writeFile(join(root, "d’accord.wav"), wav);
-  const control = dispatchControl(
-    createReadTool(root, { onReadAudio: createReadAudioReceiver(signal, true, true) }),
-  );
+  const reader = createReadTool(root, { onReadAudio: createReadAudioReceiver(signal, true, true) });
+  const control = dispatchControl(reader);
   const result = await control.execute("catalog-read", {
     id: "read",
     args: { path: "d'accord.wav" },
   });
   expect(result.content[0]).toMatchObject({ text: expect.stringContaining("d’accord.wav") });
   const { materializeProviderContext } = await import("./embedded-agent-runner/run/images.js");
-  const context = await materializeProviderContext({
+  const other = Buffer.from(wav);
+  other.writeInt16LE(42, 44);
+  await fs.writeFile(join(root, "other.wav"), other);
+  const catalogRef = createToolSearchCatalogRef();
+  registerHeadlessToolSearchCatalog({ catalogRef, tools: [reader] });
+  const runtime = new ToolSearchRuntime({ catalogRef }, resolveToolSearchConfig(undefined));
+  await Promise.all(
+    ["d’accord.wav", "other.wav"].map((path) => runtime.callValue("read", { path })),
+  );
+  const content = expectDefined(runtime.drainValueDeliveryImages("parent"), "Code Mode recordings");
+  const projected = await materializeProviderContext({
     workspaceDir: root,
     supportsNativeAudio: true,
     readAudioOwner: signal,
@@ -218,17 +227,38 @@ it("delivers the recording from a catalog read through dispatch_action", async (
       messages: [
         {
           role: "toolResult",
-          toolCallId: "catalog-read",
           toolName: "dispatch_action",
+          toolCallId: "catalog-read",
           content: result.content,
-          timestamp: 1,
           isError: false,
+          timestamp: 1,
+        },
+        {
+          role: "toolResult",
+          toolName: "code_mode",
+          toolCallId: "parent",
+          content,
+          isError: false,
+          timestamp: 2,
         },
       ],
     },
   });
-  expect(context.messages.at(-1)).toMatchObject({
-    role: "user",
-    content: [expect.anything(), { type: "audio", data: wav.toString("base64") }],
-  });
+  const last = projected.messages.at(-1);
+  if (last?.role !== "user" || !Array.isArray(last.content)) {
+    throw new Error("missing recordings");
+  }
+  for (const [name, bytes] of [
+    ["d'accord.wav", wav],
+    ["d’accord.wav", wav],
+    ["other.wav", other],
+  ] as const) {
+    const label = last.content.findIndex(
+      (block) => block.type === "text" && block.text.includes(name),
+    );
+    expect(last.content[label + 1]).toMatchObject({
+      type: "audio",
+      data: bytes.toString("base64"),
+    });
+  }
 });

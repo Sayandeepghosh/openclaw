@@ -320,17 +320,19 @@ export async function prepareCodexAttemptTurnRequest(
       }
       assertTurnCurrent();
     }
-    const authenticated =
-      account?.account?.type === "chatgpt" || account?.account?.type === "apiKey";
-    const accountKey = authenticated ? JSON.stringify(account) : "";
-    const currentCatalog = () => {
-      const catalog = authenticated ? readCodexAccessProgramCatalog(turnClient) : undefined;
-      return catalog?.account === accountKey ? catalog : undefined;
+    const keyForAccount = (value: CodexGetAccountResponse | undefined) =>
+      value?.account?.type === "chatgpt" || value?.account?.type === "apiKey"
+        ? JSON.stringify(value)
+        : "";
+    const accountKey = keyForAccount(account);
+    const currentCatalog = (key: string) => {
+      const catalog = readCodexAccessProgramCatalog(turnClient);
+      return catalog?.account === key ? catalog : undefined;
     };
-    let catalog = currentCatalog();
+    let catalog = currentCatalog(accountKey);
     let turnCatalog: typeof catalog;
     if (selected) {
-      if (!authenticated && selected !== "standard") {
+      if (!accountKey && selected !== "standard") {
         throw new CodexAccessProgramUnavailableError(
           "Explicit Daybreak access in the Codex runtime requires an authenticated OpenAI account. Sign in or select Standard Access.",
         );
@@ -382,7 +384,7 @@ export async function prepareCodexAttemptTurnRequest(
         model: selectedModel,
         account: key,
         signal: runAbortController.signal,
-        published: key === accountKey ? currentCatalog()?.audioInputs : undefined,
+        published: currentCatalog(key)?.audioInputs,
         request: <T>({ method, requestParams }: Parameters<CodexAppServerScopedRequest>[0]) =>
           turnClient.request<T>(method, requestParams, {
             assertCurrent: assertTurnCurrent,
@@ -554,7 +556,7 @@ export async function prepareCodexAttemptTurnRequest(
           builtPrompt.slice(promptInputRange.end);
         await recorder.captureModelPromptProjection(text, assertTurnCurrent);
       }
-      const checkDestination = (selection: typeof recordingModel) => {
+      const checkDestination = (selection: typeof recordingModel, key: string) => {
         if (params.recordingAccount) {
           assertCodexRecordingLogin(turnClient, params.recordingAccount);
         }
@@ -562,8 +564,8 @@ export async function prepareCodexAttemptTurnRequest(
           codexModelExcludesAudio(
             turnClient,
             selection,
-            turnCatalog,
-            account === undefined ? readCodexAccessProgramCatalog(turnClient) : currentCatalog(),
+            turnCatalog?.account === key ? turnCatalog : undefined,
+            key ? currentCatalog(key) : readCodexAccessProgramCatalog(turnClient),
           )
         ) {
           throw codexRecordingRefusal(
@@ -573,18 +575,21 @@ export async function prepareCodexAttemptTurnRequest(
       };
       const assertRecordingDestination = () => {
         if (hasAudio) {
-          checkDestination(recordingModel);
+          checkDestination(recordingModel, accountKey);
         }
       };
       toolBridge.readAudio?.start(turnStartParams.input, async () => {
         assertTurnCurrent();
         const verified = sharedRecordingAccount ? await verifyAccount() : undefined;
-        const selection = verified
-          ? await resolveRecordingModel(JSON.stringify(verified.account))
-          : recordingModel;
+        const destination =
+          verified?.account ??
+          account ??
+          (readCodexAccessProgramCatalog(turnClient) ? await readAccount() : undefined);
+        const key = keyForAccount(destination);
+        const selection = verified ? await resolveRecordingModel(key) : recordingModel;
         assertTurnCurrent();
         verified?.assertCurrent();
-        checkDestination(selection);
+        checkDestination(selection, key);
       });
       assertRecordingDestination();
       const startedTurn = assertCodexTurnStartResponse(
