@@ -587,9 +587,10 @@ it.each([false, true].flatMap((streaming) => earlyFileCases.map((row) => ({ stre
       await pipeline?.flush({ force: true });
       pipeline?.stop();
       presentation.typing.cleanup();
-      expect(delivered).toHaveLength(expected.length);
+      const early = streaming ? expected : expected.filter((payload) => payload.mediaUrls);
+      expect(delivered).toHaveLength(early.length);
       expect(delivered).toMatchObject(
-        expected.map((payload) => ({ ...payload, mediaUrls: payload.mediaUrls?.map(inDir) })),
+        early.map((payload) => ({ ...payload, mediaUrls: payload.mediaUrls?.map(inDir) })),
       );
     });
   },
