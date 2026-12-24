@@ -122,7 +122,7 @@ export async function omitUnchangedSentMedia(payload: ReplyPayload, workspaceDir
   const digests = getReplyPayloadMetadata(payload)?.sentMediaDigests;
   const sentMediaUrls: string[] = [];
   const sendWhole = hasExplicitReplyTarget(payload) || hasReplyPayloadSpeechContent(payload);
-  for (const url of (!sendWhole && payload.mediaUrls) || []) {
+  for (const url of (!sendWhole && !payload.isError && payload.mediaUrls) || []) {
     const file = path.resolve(workspaceDir, normalizeMediaReferenceForComparison(url));
     if (await matchesSentMediaDigest(file, digests?.get(file))) {
       sentMediaUrls.push(url);
@@ -354,7 +354,7 @@ export function filterMessagingToolReplyPayload(
     const payloads = filterMessagingToolMediaDuplicates({
       payloads: [params.payload],
       sentMediaUrls: normalizedSentMediaUrls,
-    }).filter((payload) => payload === params.payload || isRenderablePayload(payload));
+    }).filter((next) => next === params.payload || isRenderablePayload(next) || next.isError);
     const remaining =
       sentTexts.length === 0
         ? payloads

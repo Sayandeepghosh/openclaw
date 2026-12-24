@@ -14,6 +14,7 @@ import { createReplyOperation } from "../../sessions/session-controller.operatio
 import { createDeferredCore } from "../../shared/deferred.js";
 import { withTempDir } from "../../test-utils/temp-dir.js";
 import {
+  getReplyPayloadMetadata,
   markReplyPayloadForSourceSuppressionDelivery,
   setReplyPayloadMetadata,
 } from "../reply-payload.js";
@@ -23,6 +24,7 @@ import { createAgentTurnPresentation } from "./agent-runner-presentation.js";
 import { createBlockReplyPipeline } from "./block-reply-pipeline.js";
 import type { DirectBlockDelivery } from "./reply-delivery.js";
 import { createReplyDispatcher } from "./reply-dispatcher.js";
+import { filterMessagingToolReplyPayload } from "./reply-payloads-dedupe.js";
 import { createTypingSignaler } from "./typing-mode.js";
 import { createTypingController } from "./typing.js";
 
@@ -575,6 +577,72 @@ it.each([false, true].flatMap((streaming) => earlyFileCases.map((row) => ({ stre
       expect(delivered).toMatchObject(
         expected.map((payload) => ({ ...payload, mediaUrls: payload.mediaUrls?.map(inDir) })),
       );
+    });
+  },
+);
+
+it.each([
+  {
+    name: "buttons",
+    extra: {
+      presentation: {
+        blocks: [
+          {
+            type: "buttons",
+            buttons: [{ label: "Yes", action: { type: "callback", value: "yes" } }],
+          },
+        ],
+      },
+    },
+  },
+  {
+    name: "a card",
+    extra: { presentation: { title: "Report", blocks: [{ type: "text", text: "Ready." }] } },
+  },
+  { name: "a location", extra: { location: { latitude: 17.4, longitude: 78.5 } } },
+  { name: "channel data", extra: { channelData: { slack: { blocks: ["custom"] } } } },
+  { name: "an error flag", extra: { isError: true }, early: "whole" },
+  { name: "speech", extra: {}, speech: "Spoken.", early: "whole" },
+] as { name: string; extra: Partial<ReplyPayload>; speech?: string; early?: "whole" }[])(
+  "keeps $name when the reply repeats a sent file",
+  async ({ extra, speech, early }) => {
+    await withTempDir("openclaw-reply-extra-", async (dir) => {
+      const file = path.join(dir, "report.ogg");
+      await fs.writeFile(file, "first");
+      const reply = () =>
+        setReplyPayloadMetadata({ mediaUrls: [file], ...extra } as ReplyPayload, {
+          sentMediaDigests: new Map([[file, `5:${sha256Hex("first")}`]]),
+          ...(speech ? { tts: { tagged: true, text: speech } } : {}),
+        });
+      const onBlockReply = vi.fn();
+      const presentation = createPresentation({
+        onBlockReply,
+        streaming: false,
+        workspaceDir: dir,
+      });
+      await presentation.blockReplyHandler?.(reply());
+      presentation.typing.cleanup();
+      const onDeliveredTerminalDuplicate = vi.fn();
+      const final = filterMessagingToolReplyPayload({
+        payload: reply(),
+        messageProvider: "slack",
+        originatingTo: "channel:C1",
+        messagingToolSentTargets: [
+          { tool: "message", provider: "slack", to: "channel:C1", mediaUrls: [file] },
+        ],
+        onDeliveredTerminalDuplicate,
+      });
+      expect(onBlockReply).toHaveBeenCalledTimes(1);
+      const [block] = onBlockReply.mock.calls[0] ?? [];
+      expect(block).toMatchObject(extra);
+      expect(block.mediaUrls).toEqual(early === "whole" ? [file] : undefined);
+      expect(final).toHaveLength(1);
+      expect(final[0]).toMatchObject(extra);
+      expect(final[0]?.mediaUrls).toBeUndefined();
+      expect(onDeliveredTerminalDuplicate).not.toHaveBeenCalled();
+      for (const payload of [block, final[0]]) {
+        expect(getReplyPayloadMetadata(payload)?.tts?.text).toBe(speech);
+      }
     });
   },
 );
