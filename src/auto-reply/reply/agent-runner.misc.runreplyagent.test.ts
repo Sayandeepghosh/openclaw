@@ -781,6 +781,12 @@ describe("runReplyAgent messaging tool dedupe", () => {
     { name: "partly sent text", text: "Long answer.", partial: true, outcome: "reply" },
     { name: "the answer to an earlier message", text: "Done.", steer: true, outcome: "missing" },
     {
+      name: "a file sent before the person wrote again",
+      media: ["https://example.com/a.pdf"],
+      steer: true,
+      outcome: "missing",
+    },
+    {
       name: "an earlier answer without a delivery state",
       text: "Done.",
       steer: true,

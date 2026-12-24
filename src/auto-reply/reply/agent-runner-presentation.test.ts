@@ -436,6 +436,7 @@ const earlyFileCases: {
   partial?: true;
   unhashed?: true;
   laterTurn?: true;
+  askedAgain?: true;
   expected: ReplyPayload[];
 }[] = [
   { name: "the unchanged file", expected: [] },
@@ -473,6 +474,11 @@ const earlyFileCases: {
     expected: [{ mediaUrls: ["report.ogg"] }],
   },
   {
+    name: "the same file after the person wrote again mid-run",
+    askedAgain: true,
+    expected: [{ text: "On it." }, { mediaUrls: ["report.ogg"] }],
+  },
+  {
     name: "an explicit reply with the file",
     answers: ["[[reply_to:other-message]]\nMEDIA:report.ogg"],
     expected: [{ mediaUrls: ["report.ogg"], replyToId: "other-message" }],
@@ -501,6 +507,7 @@ it.each([false, true].flatMap((streaming) => earlyFileCases.map((row) => ({ stre
     partial,
     unhashed,
     laterTurn,
+    askedAgain,
     expected,
   }) => {
     await withTempDir("openclaw-early-file-", async (dir) => {
@@ -563,6 +570,13 @@ it.each([false, true].flatMap((streaming) => earlyFileCases.map((row) => ({ stre
       }
       if (laterTurn) {
         turn = createTurn();
+      }
+      if (askedAgain) {
+        emitMessageStartAndEndForAssistantText({ emit: turn.emit, text: "On it." });
+        turn.emit({
+          type: "message_end",
+          message: { role: "user", content: "Send it again.", timestamp: 1 },
+        });
       }
       for (const answer of answers) {
         const text = `${asVoice ? "[[audio_as_voice]]\n" : ""}${inDir(answer)}`;

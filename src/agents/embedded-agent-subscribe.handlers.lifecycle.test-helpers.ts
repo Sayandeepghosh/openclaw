@@ -29,7 +29,7 @@ export function createContext(
       onBlockReplyFlush: overrides?.onBlockReplyFlush,
     },
     state: {
-      currentSourceSentMediaDigests: new Map(),
+      currentSourceSentMedia: new Map(),
       assistantTexts: [],
       toolMetas: [],
       toolMetaById: new Map(),

@@ -381,7 +381,7 @@ export async function prepareToolExecutionEnd(
   }
   if (deliveredToCurrentRoute && !messageDelivery?.partialDelivery) {
     for (const [file, digest] of copySentMediaDigests(messageDelivery)[sentMediaDigestsKey] ?? []) {
-      ctx.state.currentSourceSentMediaDigests.set(file, digest);
+      ctx.state.currentSourceSentMedia.set(file, digest);
     }
   }
   const post = getProgressPost(messageDelivery);
