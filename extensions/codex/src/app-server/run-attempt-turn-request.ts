@@ -273,6 +273,7 @@ export async function prepareCodexAttemptTurnRequest(
       assertCodexRecordingLogin(turnClient, params.recordingAccount);
     }
     const sharedRecordingAccount =
+      (hasAudio || Boolean(toolBridge.readAudio)) &&
       !ownsCodexAppServerProcess(turnAppServer.start) &&
       Boolean(connection.startupPreparedAuth || connection.startupClientAuthProfileId);
     const verifyRecording = hasAudio && sharedRecordingAccount;
