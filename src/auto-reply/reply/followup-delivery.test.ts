@@ -243,6 +243,18 @@ describe("resolveFollowupDeliveryDecision", () => {
       text: "Report",
       outcome: "deduped",
     },
+    { name: "only a file", media: ["https://example.com/a.pdf"], outcome: "deduped" },
+    {
+      name: "only several files",
+      media: ["https://example.com/a.pdf", "https://example.com/b.pdf"],
+      outcome: "deduped",
+    },
+    {
+      name: "only the file of a captioned send",
+      media: ["https://example.com/a.pdf"],
+      caption: "Here is the report.",
+      outcome: "deduped",
+    },
     {
       name: "a partly sent album",
       media: ["https://example.com/a.jpg"],
@@ -270,6 +282,7 @@ describe("resolveFollowupDeliveryDecision", () => {
     name: string;
     media?: string[];
     text?: string;
+    caption?: string;
     partial?: true;
     failed?: true;
     steer?: true;
@@ -277,15 +290,15 @@ describe("resolveFollowupDeliveryDecision", () => {
     outcome: string;
   }[])(
     "settles a queued reply that repeats $name as $outcome",
-    async ({ media, text, partial, failed, steer, stateless, outcome }) => {
+    async ({ media, text, caption = text, partial, failed, steer, stateless, outcome }) => {
       const execution = createSettledExecution(text ?? "");
       Object.assign(execution.outcome.result, {
         sourceReplyDeliveryState: stateless ? undefined : "missing",
-        messagingToolSentTexts: failed || !text ? [] : [text],
+        messagingToolSentTexts: failed || !caption ? [] : [caption],
         messagingToolSentMediaUrls: failed ? [] : (media ?? []),
         messagingToolSentTargets: failed
           ? []
-          : [{ ...sourceReplyTarget, text, mediaUrls: media, partialDelivery: partial }],
+          : [{ ...sourceReplyTarget, text: caption, mediaUrls: media, partialDelivery: partial }],
       });
       const payloads = text || media ? [{ text, mediaUrls: media }] : [];
       const turn = createTurn();

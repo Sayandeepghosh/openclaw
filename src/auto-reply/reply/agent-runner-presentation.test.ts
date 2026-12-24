@@ -1,8 +1,18 @@
+import fs from "node:fs/promises";
+import path from "node:path";
 import { expectDefined } from "@openclaw/normalization-core/expect";
 import { expect, it, vi } from "vitest";
+import { recordEmbeddedToolReceipt } from "../../agents/embedded-agent-runner/tool-send-receipts.js";
+import {
+  createSubscribedSessionHarness,
+  emitMessageStartAndEndForAssistantText,
+} from "../../agents/embedded-agent-subscribe.e2e-harness.js";
+import { sha256Hex } from "../../infra/crypto-digest.js";
 import { createStructuredOutboundPayloadPlan } from "../../infra/outbound/payloads.js";
+import { sentMediaDigestsKey } from "../../media/sent-media-digests.js";
 import { createReplyOperation } from "../../sessions/session-controller.operation.js";
 import { createDeferredCore } from "../../shared/deferred.js";
+import { withTempDir } from "../../test-utils/temp-dir.js";
 import {
   markReplyPayloadForSourceSuppressionDelivery,
   setReplyPayloadMetadata,
@@ -27,12 +37,22 @@ function createPresentation(
     onBlockReply?: GetReplyOptions["onBlockReply"];
     onPreparedBlockReply?: GetReplyOptions["onPreparedBlockReply"];
     pipeline?: AgentTurnParams["blockReplyPipeline"];
+    streaming?: boolean;
+    channel?: string;
+    to?: string;
   } = {},
 ) {
   const typing = createTypingController({});
   const turn = {
-    followupRun: { run: { silentExpected: options.silentExpected === true } },
-    sessionCtx: { agentText: options.conversationContext },
+    followupRun: {
+      run: { silentExpected: options.silentExpected === true, messageProvider: options.channel },
+    },
+    sessionCtx: {
+      agentText: options.conversationContext,
+      Provider: options.channel,
+      OriginatingChannel: options.channel,
+      OriginatingTo: options.to,
+    },
     opts: {
       onPartialReply: options.onPartialReply,
       onBlockReply: options.onBlockReply,
@@ -45,7 +65,7 @@ function createPresentation(
         mode: "never",
       }),
     replyOperation: options.replyOperation,
-    blockStreamingEnabled: true,
+    blockStreamingEnabled: options.streaming ?? true,
     blockReplyPipeline: options.pipeline ?? null,
     applyReplyToMode: (payload: ReplyPayload) => payload,
   } as unknown as AgentTurnParams;
@@ -406,3 +426,83 @@ it("keeps media sendable without emitting an empty text preview", async () => {
   expect(onPartialReply).not.toHaveBeenCalled();
   expect(presentation.normalizeStreamingText(payload)).toEqual({ text: undefined, skip: false });
 });
+
+it.each(
+  [false, true].flatMap((streaming) =>
+    [
+      { name: "the unchanged file", expected: [] },
+      { name: "a rewritten file", rewrite: true, expected: ["report"] },
+      { name: "a file sent to another chat", to: "channel:C2", expected: ["report"] },
+      { name: "a file whose send failed partway", partial: true, expected: ["report"] },
+      { name: "a new file", answer: "other", expected: ["other"] },
+    ].map((row) => Object.assign({ streaming, to: "channel:C1", answer: "report" }, row)),
+  ) as {
+    streaming: boolean;
+    name: string;
+    to: string;
+    answer: string;
+    rewrite?: true;
+    partial?: true;
+    expected: string[];
+  }[],
+)(
+  "early delivery after the message tool sent a file: $name, streaming=$streaming",
+  async ({ streaming, to, answer, rewrite, partial, expected }) => {
+    await withTempDir("openclaw-early-file-", async (dir) => {
+      const file = (name: string) => path.join(dir, `${name}.txt`);
+      await fs.writeFile(file("report"), "first");
+      await fs.writeFile(file("other"), "other");
+      const delivered: ReplyPayload[] = [];
+      const onBlockReply = (payload: ReplyPayload) => {
+        delivered.push(payload);
+      };
+      const pipeline = streaming ? createBlockReplyPipeline({ onBlockReply, timeoutMs: 0 }) : null;
+      const presentation = createPresentation({
+        onBlockReply,
+        pipeline,
+        streaming,
+        channel: "slack",
+        to: "channel:C1",
+      });
+      const { emit, session, subscription } = createSubscribedSessionHarness({
+        runId: "early-file",
+        onBlockReply: presentation.blockReplyHandler,
+        blockReplyBreak: "message_end",
+        messageChannel: "slack",
+        currentChannelId: "C1",
+        currentMessagingTarget: "channel:C1",
+      });
+      const tool = { toolName: "message", toolCallId: "send" };
+      emit({
+        type: "tool_execution_start",
+        ...tool,
+        args: { action: "send", to, media: file("report"), final: false },
+      });
+      const details = {
+        messageDelivery: {
+          status: "settled",
+          partialDelivery: partial === true,
+          createdThreadIds: [],
+          [sentMediaDigestsKey]: new Map([[file("report"), `5:${sha256Hex("first")}`]]),
+        },
+      };
+      recordEmbeddedToolReceipt(session.sessionManager, tool.toolCallId, details, true);
+      emit({
+        type: "tool_execution_end",
+        ...tool,
+        isError: false,
+        result: { content: [], details },
+      });
+      await vi.waitFor(() => expect(subscription.getMessagingToolSentTargets()).toHaveLength(1));
+      if (rewrite) {
+        await fs.writeFile(file("report"), "second");
+      }
+      emitMessageStartAndEndForAssistantText({ emit, text: `MEDIA:${file(answer)}` });
+      await subscription.waitForPendingEvents();
+      await pipeline?.flush({ force: true });
+      pipeline?.stop();
+      presentation.typing.cleanup();
+      expect(delivered.flatMap((payload) => payload.mediaUrls ?? [])).toEqual(expected.map(file));
+    });
+  },
+);

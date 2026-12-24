@@ -755,6 +755,18 @@ describe("runReplyAgent messaging tool dedupe", () => {
       text: "Report",
       outcome: "deduped",
     },
+    { name: "only a file", media: ["https://example.com/a.pdf"], outcome: "deduped" },
+    {
+      name: "only several files",
+      media: ["https://example.com/a.pdf", "https://example.com/b.pdf"],
+      outcome: "deduped",
+    },
+    {
+      name: "only the file of a captioned send",
+      media: ["https://example.com/a.pdf"],
+      caption: "Here is the report.",
+      outcome: "deduped",
+    },
     {
       name: "a partly sent album",
       media: ["https://example.com/a.jpg"],
@@ -782,6 +794,7 @@ describe("runReplyAgent messaging tool dedupe", () => {
     name: string;
     media?: string[];
     text?: string;
+    caption?: string;
     partial?: true;
     failed?: true;
     steer?: true;
@@ -789,7 +802,7 @@ describe("runReplyAgent messaging tool dedupe", () => {
     outcome: string;
   }[])(
     "settles a reply that repeats $name as $outcome",
-    async ({ media, text, partial, failed, steer, stateless, outcome }) => {
+    async ({ media, text, caption = text, partial, failed, steer, stateless, outcome }) => {
       runEmbeddedAgentMock.mockImplementationOnce(async (params) => {
         if (steer) {
           noteReplyOperationSteeredUserInput(
@@ -799,7 +812,7 @@ describe("runReplyAgent messaging tool dedupe", () => {
         return {
           payloads: text || media ? [{ text, mediaUrls: media }] : [],
           sourceReplyDeliveryState: stateless ? undefined : "missing",
-          messagingToolSentTexts: failed || !text ? [] : [text],
+          messagingToolSentTexts: failed || !caption ? [] : [caption],
           messagingToolSentMediaUrls: failed ? [] : (media ?? []),
           messagingToolSentTargets: failed
             ? []
@@ -808,7 +821,7 @@ describe("runReplyAgent messaging tool dedupe", () => {
                   tool: "slack",
                   provider: "slack",
                   to: "channel:C1",
-                  text,
+                  text: caption,
                   mediaUrls: media,
                   partialDelivery: partial,
                 },
