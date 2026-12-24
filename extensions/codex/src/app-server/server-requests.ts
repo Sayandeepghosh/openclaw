@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { embeddedAgentLog } from "openclaw/plugin-sdk/agent-harness-runtime";
 import { AsyncWorkScope } from "openclaw/plugin-sdk/concurrency-runtime";
 import { coerceErrorMessage } from "openclaw/plugin-sdk/error-runtime";
@@ -30,7 +31,11 @@ export class CodexServerRequests {
   private closing: Promise<void> | undefined;
   private readonly active = new Map<
     string | number,
-    { threadId: JsonValue | undefined; controller: AbortController }
+    {
+      threadId: JsonValue | undefined;
+      controller: AbortController;
+      toolRequest: ServerRequest | undefined;
+    }
   >();
 
   constructor(private readonly respond: (response: RpcResponse) => void) {}
@@ -65,10 +70,15 @@ export class CodexServerRequests {
     if (this.closed) {
       return;
     }
+    const dynamicTool = request.method === "item/tool/call";
+    if (dynamicTool && isDeepStrictEqual(this.active.get(request.id)?.toolRequest, request)) {
+      return;
+    }
     const controller = new AbortController();
     const entry = {
       threadId: isJsonObject(request.params) ? request.params.threadId : undefined,
       controller,
+      toolRequest: dynamicTool ? request : undefined,
     };
     this.active.set(request.id, entry);
     const deadline = createDeferred<JsonValue | undefined>();
@@ -115,7 +125,6 @@ export class CodexServerRequests {
       timeoutMs = addSafeTimeoutDelayGraceMs(executionTimeoutMs, 30_000);
       armTimeout();
     };
-    const dynamicTool = request.method === "item/tool/call";
     if (dynamicTool) {
       armTimeout();
     }

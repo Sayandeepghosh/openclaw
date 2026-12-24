@@ -183,6 +183,7 @@ console.log("headless-read-ok");`,
     const [clip] = onReadAudio.mock.calls[0] ?? [];
     expect(clip?.mimeType).toBe(mimeType);
     expect(clip?.data.equals(data)).toBe(true);
+    expect(clip?.data.buffer.byteLength).toBeLessThanOrEqual(data.length + 1);
   });
 
   it("reports the resolved audio filename without replacing the recording marker", async () => {
@@ -211,6 +212,16 @@ console.log("headless-read-ok");`,
       expect(textContent(await executeRead(tool, { path: "clip" }))).toMatch(/^Audio omitted/);
     }
     expect(onReadAudio).not.toHaveBeenCalled();
+  });
+
+  it("streams text when the attachment prefix ends inside a UTF-8 character", async () => {
+    const { tool } = await fileFixture(
+      "split.txt",
+      Buffer.from("ID3 tags\n".padEnd(1024 * 1024 - 1, "x") + "é"),
+    );
+    expect(textContent(await executeRead(tool, { path: "split.txt", limit: 1 }))).toContain(
+      "ID3 tags",
+    );
   });
 
   it.each(["ID3 tags", "caffeine", "fLaC files", "FORM data", "MAC address"])(

@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { embeddedAgentLog } from "openclaw/plugin-sdk/agent-harness-runtime";
 import { createDeferred } from "openclaw/plugin-sdk/extension-shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,43 @@ afterEach(() => {
 });
 
 describe("Codex inbound request lifetime", () => {
+  it.each([
+    { path: "clip.wav", calls: 1, reply: "inputAudio" },
+    { path: "other.wav", calls: 2, reply: "inputText" },
+  ])(
+    "sends one $reply reply when a pending request id repeats with $path",
+    async ({ path, calls, reply }) => {
+      const harness = createClientHarness();
+      clients.push(harness.client);
+      const audio = { type: "inputAudio", audioUrl: "data:audio/wav;base64,AAAA" };
+      const text = { type: "inputText", text: "Read audio" };
+      const handler = vi
+        .fn<() => JsonValue>()
+        .mockReturnValueOnce({ success: true, contentItems: [audio] })
+        .mockReturnValue({ success: true, contentItems: [text] });
+      harness.client.addRequestHandler(handler);
+      for (const file of ["clip.wav", path]) {
+        harness.send({
+          id: 7,
+          method: "item/tool/call",
+          params: {
+            threadId: "thread-1",
+            turnId: "turn-1",
+            callId: "call-1",
+            namespace: null,
+            tool: "read",
+            arguments: { path: file },
+          },
+        });
+      }
+      await setImmediate();
+      expect(harness.writes.map((line) => JSON.parse(line) as unknown)).toEqual([
+        { id: 7, result: { success: true, contentItems: [reply === "inputAudio" ? audio : text] } },
+      ]);
+      expect(handler).toHaveBeenCalledTimes(calls);
+    },
+  );
+
   it.each([
     { method: "item/commandExecution/requestApproval", outcome: "answer" },
     { method: "item/tool/call", outcome: "error" },
@@ -49,9 +87,7 @@ describe("Codex inbound request lifetime", () => {
       } else {
         response.reject(new Error("late handler failure"));
       }
-      await new Promise<void>((resolve) => {
-        setImmediate(resolve);
-      });
+      await setImmediate();
       expect(harness.writes).toEqual([]);
       expect(warn).not.toHaveBeenCalled();
     },
@@ -74,9 +110,7 @@ describe("Codex inbound request lifetime", () => {
     harness.client.close();
     expect(requestSignal?.aborted).toBe(true);
     response.resolve({ answers: {} });
-    await new Promise<void>((resolve) => {
-      setImmediate(resolve);
-    });
+    await setImmediate();
     expect(harness.writes).toEqual([]);
   });
 });

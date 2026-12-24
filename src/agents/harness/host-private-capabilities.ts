@@ -615,6 +615,41 @@ const scheduledToolProjectionCapabilities = new WeakMap<
     create: AgentHarnessScheduledToolProjectionFactory;
   }>
 >();
+type RecordingClip = Parameters<
+  NonNullable<import("../sessions/tools/read.js").ReadToolOptions["onReadAudio"]>
+>[0];
+const recordingReaders = new WeakMap<
+  AgentHarnessHostCapabilities,
+  (marker: object) => RecordingClip | undefined
+>();
+
+export function createHarnessRecordingReader(assertActive: () => void) {
+  const clips = new WeakMap<object, RecordingClip>();
+  return {
+    capture: (clip: RecordingClip) => {
+      assertActive();
+      const marker = Object.freeze({
+        type: "text" as const,
+        text: `Audio file (${clip.mimeType}, ${clip.data.length} bytes)`,
+      });
+      clips.set(marker, clip);
+      return marker;
+    },
+    bind(host: AgentHarnessHostCapabilities) {
+      recordingReaders.set(host, (marker) => {
+        assertActive();
+        const clip = clips.get(marker);
+        clips.delete(marker);
+        return clip;
+      });
+    },
+  };
+}
+
+export function resolveHarnessRecordingReader(host: AgentHarnessHostCapabilities) {
+  return recordingReaders.get(host);
+}
+
 const ttsProvenanceTransferCapabilities = new WeakMap<
   AgentHarnessHostCapabilities,
   Readonly<{ ownerPluginId: string; transfer: AgentHarnessTtsProvenanceTransfer }>

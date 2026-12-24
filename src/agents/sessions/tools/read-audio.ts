@@ -1,4 +1,3 @@
-import { isUtf8 } from "node:buffer";
 import { classifyAttachmentBytes } from "@openclaw/media-core/attachment-classify";
 
 export async function classifyReadAttachment(buffer: Buffer) {
@@ -8,8 +7,8 @@ export async function classifyReadAttachment(buffer: Buffer) {
       : await classifyAttachmentBytes({ buffer });
   if (
     attachment.class === "audio" &&
-    !buffer.subarray(0, 16).some((byte) => byte < 32 && byte !== 9 && byte !== 10 && byte !== 13) &&
-    isUtf8(buffer)
+    (buffer[0] ?? 0) < 128 &&
+    !buffer.subarray(0, 16).some((byte) => byte < 32 && byte !== 9 && byte !== 10 && byte !== 13)
   ) {
     return undefined;
   }

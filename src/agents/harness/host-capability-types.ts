@@ -35,8 +35,7 @@ type AgentHarnessToolSurfaceOptions = Omit<
     Parameters<(typeof import("../agent-tools.js"))["createOpenClawCodingToolsAsync"]>[0]
   >,
   "operationalRunInstance"
-> &
-  Pick<import("../agent-tools.options.js").InternalCodingToolsOptions, "onReadAudio">;
+>;
 
 type AgentHarnessModelExecutionBinder = (
   model:
@@ -91,7 +90,6 @@ export type AgentHarnessHostCapabilities = Readonly<{
   resolveInputAttachmentMedia?: () => Promise<
     readonly Readonly<import("../../media/media-facts.js").MediaFact>[]
   >;
-  readAudio?: true;
   prepareInputAudio?: () => Promise<readonly { mimeType: string; data: string }[]>;
   prepareInputAttachments?: (request: {
     placement: "local-host";

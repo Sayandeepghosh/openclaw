@@ -89,6 +89,7 @@ export async function buildDynamicToolsForTest(
 export async function bindProductionCodexHostCapabilities(
   params: EmbeddedRunAttemptParams,
   hostCapabilityClosers: Array<() => void>,
+  readAudio = false,
 ): Promise<void> {
   const { createAgentHarnessHostCapabilitiesForTest } =
     await import("openclaw/plugin-sdk/plugin-test-runtime");
@@ -96,7 +97,7 @@ export async function bindProductionCodexHostCapabilities(
   const host = await createAgentHarnessHostCapabilitiesForTest({
     attempt,
     pluginId: "codex",
-    readAudio: _hostCapabilities.readAudio,
+    readAudio,
   });
   params.hostCapabilities = host.capabilities;
   hostCapabilityClosers.push(host.close);

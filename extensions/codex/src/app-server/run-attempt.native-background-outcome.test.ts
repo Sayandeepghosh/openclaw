@@ -10,7 +10,6 @@ import {
   retainCodexAppServerLiveThread,
 } from "./client-runtime.js";
 import { createDynamicToolCall } from "./dynamic-tools.test-support.js";
-import { createCodexTestHostCapabilities } from "./host-capability.test-support.js";
 import { ownCodexInferenceClient } from "./inference-routing.js";
 import { isJsonObject, type JsonObject } from "./protocol.js";
 import { itemNotification } from "./protocol.test-helpers.js";
@@ -268,9 +267,9 @@ it("refreshes prompt-hook context and retains the audio reader on the same prote
         prompt: "<available_skills><skill><name>synthetic-skill</name></skill></available_skills>",
         skills: [],
       };
-      params.hostCapabilities = createCodexTestHostCapabilities({ readAudio: true });
+
       setCodexTestModelSupportsTools(params, true);
-      await bindProductionHarnessHostCapabilitiesForTest(params);
+      await bindProductionHarnessHostCapabilitiesForTest(params, undefined, true);
       const run = runCodexAppServerAttempt(params);
       await run.waitForTurnAccepted();
       if (index === 0) {

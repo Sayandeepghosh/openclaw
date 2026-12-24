@@ -16,7 +16,7 @@ export function readAudioReply(
   return { success: true, contentItems: [...response.contentItems.slice(0, -1), item] };
 }
 
-export function createReadAudioStore() {
+export function createReadAudioStore(take: (marker: object) => Clip | undefined) {
   const clips = new WeakMap<object, Clip>();
   let remaining = MAX_AUDIO_BYTES;
   let verify: (() => Promise<void>) | undefined;
@@ -30,21 +30,12 @@ export function createReadAudioStore() {
         }
       }
     },
-    capture: (clip: Clip) => {
-      const marker = Object.freeze({
-        type: "text" as const,
-        text: `Audio file (${clip.mimeType}, ${clip.data.length} bytes)`,
-      });
-      clips.set(marker, clip);
-      return marker;
-    },
     accept(marker: object | undefined, response: CodexDynamicToolCallResponse) {
       if (!marker) {
         return;
       }
-      const clip = clips.get(marker);
+      const clip = take(marker);
       if (clip) {
-        clips.delete(marker);
         clips.set(response, clip);
       }
     },

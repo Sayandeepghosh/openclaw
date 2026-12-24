@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import "./dynamic-tool-build.test-support.js";
 import { expectDefined } from "@openclaw/normalization-core";
+import "./dynamic-tool-build.test-support.js";
 import { createOpenClawCodingTools, type AnyAgentTool } from "openclaw/plugin-sdk/agent-harness";
 import {
   embeddedAgentLog,
@@ -9,6 +9,7 @@ import {
   wrapToolWithBeforeToolCallHook,
 } from "openclaw/plugin-sdk/agent-harness-runtime";
 import type { ToolGrantOptions } from "openclaw/plugin-sdk/agent-harness-tool-runtime";
+import { resolveCodexRecordingReader } from "openclaw/plugin-sdk/codex-mcp-projection";
 import {
   createMockPluginRegistry,
   createOutboundTestPlugin,
@@ -181,10 +182,12 @@ it.each<[string, string | undefined, string | undefined, string | undefined, boo
 );
 
 it("omits unverified recordings and counts submitted and parallel audio against one Codex turn", async () => {
-  const store = createReadAudioStore();
+  const store = createReadAudioStore((marker) =>
+    Buffer.isBuffer(marker) ? { data: marker, mimeType: "audio/wav" } : undefined,
+  );
   const read = (size: number, maxFrameBytes?: number) => {
     const response = { success: true, contentItems: [] };
-    store.accept(store.capture({ data: Buffer.alloc(size), mimeType: "audio/wav" }), response);
+    store.accept(Buffer.alloc(size), response);
     return store.consume(response, { id: "🎤", maxFrameBytes });
   };
   const input = [{ type: "audio" as const, url: "data:audio/wav;base64,UklGRg==" }];
@@ -219,10 +222,11 @@ it("delivers a native read clip once without exposing audio to middleware or acc
   const file = path.join(workspaceDir, "clip.wav");
   await fs.mkdir(workspaceDir, { recursive: true });
   await fs.writeFile(file, wav);
-  params.hostCapabilities = createCodexTestHostCapabilities({ readAudio: true });
-  await bindProductionCodexHostCapabilities(params, hostCapabilityClosers);
-  const readAudio = createReadAudioStore();
-  const tools = await buildTools({ onReadAudio: readAudio.capture });
+  await bindProductionCodexHostCapabilities(params, hostCapabilityClosers, true);
+  const readAudio = createReadAudioStore(
+    expectDefined(resolveCodexRecordingReader(params.hostCapabilities), "Codex recording reader"),
+  );
+  const tools = await buildTools();
   const bridge = createBridge(tools, { readAudio });
   const observed: unknown[] = [];
   installResultMiddleware(async ({ result }) => {

@@ -608,7 +608,13 @@ function createReadToolDefinitionInternal(
                 block = { type: "text", text: "Audio omitted: expected a valid WAV or MP3 file." };
               } else {
                 assertFileToolNotAborted(signal);
-                block = options.onReadAudio({ data: buffer, mimeType: attachment.mime });
+                const data =
+                  buffer.buffer.byteLength > buffer.length + 1
+                    ? Buffer.from(
+                        buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.length),
+                      )
+                    : buffer;
+                block = options.onReadAudio({ data, mimeType: attachment.mime });
               }
               return {
                 content: note ? [{ type: "text", text: note }, block] : [block],

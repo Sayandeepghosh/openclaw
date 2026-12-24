@@ -322,6 +322,57 @@ describe("direct provider context handoff", () => {
     expect(readFile).toHaveBeenCalledTimes(1);
   });
 
+  it("allows a shorter retry when human audio displaced the first read", async () => {
+    const { createReadAudioReceiver } = await import("../../read-audio.js");
+    const { signal } = new AbortController();
+    const capture = expectDefined(createReadAudioReceiver(signal, true, true), "audio receiver");
+    const wav = Buffer.from(
+      "524946462800000057415645666d74201000000001000100803e0000007d000002001000646174610400000001000200",
+      "hex",
+    );
+    const user = {
+      role: "user" as const,
+      content: "",
+      timestamp: 1,
+      __openclaw: {
+        media: [
+          {
+            nativeAudio: true,
+            contentType: "audio/wav",
+            path: "/workspace/current.wav",
+            sizeBytes: wav.length,
+          },
+        ],
+      },
+    };
+    const read = (data: Buffer) => ({
+      role: "toolResult" as const,
+      toolName: "read",
+      toolCallId: String(data.length),
+      timestamp: 2,
+      isError: false,
+      content: [capture({ data, mimeType: "audio/wav" })],
+    });
+    const large = read(Buffer.alloc(MAX_AUDIO_BYTES));
+    const project = (messages: Parameters<StreamFn>[1]["messages"]) =>
+      materializeProviderContext({
+        context: { messages },
+        workspaceDir: "/workspace",
+        supportsNativeAudio: true,
+        readAudioOwner: signal,
+        sandbox: { root: "/workspace", bridge: sandboxBridge(async () => wav) },
+      });
+    expect((await project([user, large])).messages.at(-1)).toMatchObject({
+      content: [{ text: expect.stringContaining("omitted") }],
+    });
+    const retry = await project([user, large, read(wav)]);
+    expect(retry.messages.at(-1)).toMatchObject({
+      content: expect.arrayContaining([
+        { type: "audio", mimeType: "audio/wav", data: wav.toString("base64") },
+      ]),
+    });
+  });
+
   it.each([false, true])(
     "reserves audio for the current recording before reading older clips (shared message: %s)",
     async (shared) => {

@@ -19,7 +19,10 @@ import {
   applyGatewayToolPolicy,
 } from "openclaw/plugin-sdk/agent-harness-tool-runtime";
 import { resolveAgentDir } from "openclaw/plugin-sdk/agent-runtime";
-import { resolveCodexScheduledToolProjectionFactory } from "openclaw/plugin-sdk/codex-mcp-projection";
+import {
+  resolveCodexRecordingReader,
+  resolveCodexScheduledToolProjectionFactory,
+} from "openclaw/plugin-sdk/codex-mcp-projection";
 import { isToolAllowed } from "openclaw/plugin-sdk/sandbox";
 import {
   createStageTimingTracker,
@@ -84,7 +87,6 @@ const CODEX_MEMORY_FLUSH_DYNAMIC_TOOL_ALLOW = new Set(["read", "write"]);
 
 type DynamicToolBuildParams = {
   getConsumedUserMessages?: () => readonly AgentMessage[];
-  onReadAudio?: OpenClawCodingToolsOptions["onReadAudio"];
   getToolResultMaxBytes?: OpenClawCodingToolsOptions["getToolResultMaxBytes"];
   params: CodexRunAttemptParams;
   resolvedWorkspace: string;
@@ -270,7 +272,6 @@ export async function buildDynamicTools(
       webFetchHostnameAllowlistRef,
       hookChannelId: resolveCodexAppServerHookChannelId(params, input.sandboxSessionKey),
       modelHasVision,
-      onReadAudio: params.hostCapabilities.readAudio ? input.onReadAudio : undefined,
       computerContextEpoch: input.computerContextEpoch,
       oneShotCliRun: params.oneShotCliRun,
       registerRunCleanup: input.registerRunCleanup,
@@ -319,7 +320,7 @@ export async function buildDynamicTools(
     preNormalizationDiagnostics.push(...readableAllToolProjection.diagnostics);
     const readableAllTools = [...readableAllToolProjection.tools];
     const normallyProfiledTools = filterCodexDynamicTools(readableAllTools, input.pluginConfig, {
-      readAudio: params.hostCapabilities.readAudio,
+      readAudio: Boolean(resolveCodexRecordingReader(params.hostCapabilities)),
       disabledNativeSurface:
         input.nativeToolSurfaceEnabled === false
           ? {

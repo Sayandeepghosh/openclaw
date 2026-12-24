@@ -41,6 +41,7 @@ import { registerAgentWorkspaceAccess } from "../workspace-access.js";
 import * as builtinOpenClaw from "./builtin-openclaw.js";
 import { runAgentHarnessBeforeMessageWriteHook } from "./hook-helpers.js";
 import { createAgentHarnessHostCapabilities } from "./host-capability.js";
+import { resolveHarnessRecordingReader } from "./host-private-capabilities.js";
 import * as harnessLifecycle from "./lifecycle.js";
 import { clearAgentHarnesses, registerAgentHarness } from "./registry.js";
 import { runAgentHarnessAttempt } from "./selection.js";
@@ -325,7 +326,11 @@ it("hands Codex a validated recording only on the approved model and profile", a
   for (const enabled of [false, true]) {
     nativeStart.mockImplementationOnce(async (request) => {
       expect(request.hostCapabilities?.prepareInputAudio).toBeUndefined();
-      expect(request.hostCapabilities?.readAudio).toBe(enabled ? true : undefined);
+      expect(
+        Boolean(
+          request.hostCapabilities && resolveHarnessRecordingReader(request.hostCapabilities),
+        ),
+      ).toBe(enabled);
       return makeEmbeddedRunnerAttempt({ agentHarnessId: "codex" });
     });
     await runAgentHarnessAttempt({

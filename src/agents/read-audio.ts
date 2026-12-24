@@ -5,7 +5,10 @@ import type { ReadToolOptions } from "./sessions/tools/read.js";
 
 type Clip = Parameters<NonNullable<ReadToolOptions["onReadAudio"]>>[0];
 type Marker = { text: string };
-const attempts = new WeakMap<AbortSignal, WeakMap<Marker, Clip>>();
+const attempts = new WeakMap<
+  AbortSignal,
+  { clips: WeakMap<Marker, Clip | null>; remaining: number }
+>();
 const markers = new WeakMap<TextContent, Marker>();
 
 export function isReadAudioBlock(block: TextContent) {
@@ -27,25 +30,27 @@ export function createReadAudioReceiver(
   if (!enabled || !supportsAudio) {
     return undefined;
   }
-  const clips = attempts.get(owner) ?? new WeakMap<Marker, Clip>();
-  attempts.set(owner, clips);
-  let remaining = MAX_AUDIO_BYTES;
+  const attempt = attempts.get(owner) ?? {
+    clips: new WeakMap<Marker, Clip | null>(),
+    remaining: MAX_AUDIO_BYTES,
+  };
+  attempts.set(owner, attempt);
   return (clip) => {
     owner.throwIfAborted();
-    if (clip.data.length > remaining) {
+    if (clip.data.length > attempt.remaining) {
       return {
         type: "text",
         text: "Audio omitted: recording limit reached. Read a shorter clip in a new turn.",
       };
     }
-    remaining -= clip.data.length;
+    attempt.remaining -= clip.data.length;
     const block: TextContent = {
       type: "text",
       text: `Read ${clip.mimeType} recording. Sound is available only in this turn.`,
     };
     const marker = { text: block.text };
     markers.set(block, marker);
-    clips.set(marker, clip);
+    attempt.clips.set(marker, clip);
     return block;
   };
 }
@@ -55,10 +60,11 @@ export function projectReadAudio(
   owner: AbortSignal,
   budget: { remaining: number },
 ) {
-  const clips = attempts.get(owner);
-  if (!clips || owner.aborted) {
+  const attempt = attempts.get(owner);
+  if (!attempt || owner.aborted) {
     return undefined;
   }
+  attempt.remaining = MAX_AUDIO_BYTES;
   let insertions: Map<number, ProviderMessage> | undefined;
   let content: (TextContent | AudioContent)[] = [];
   for (const [index, message] of context.messages.entries()) {
@@ -71,18 +77,23 @@ export function projectReadAudio(
           continue;
         }
         const marker = markers.get(block);
-        const clip = marker && marker.text === block.text && clips.get(marker);
-        if (!clip) {
+        if (!marker || marker.text !== block.text) {
+          continue;
+        }
+        const clip = attempt.clips.get(marker);
+        if (clip === undefined) {
           continue;
         }
         owner.throwIfAborted();
-        if (clip.data.length > budget.remaining) {
+        if (!clip || clip.data.length > budget.remaining) {
+          attempt.clips.set(marker, null);
           content.push({
             type: "text",
             text: "Audio omitted: recording history limit reached. Read a shorter clip.",
           });
           continue;
         }
+        attempt.remaining -= clip.data.length;
         budget.remaining -= clip.data.length;
         content.push(
           { type: "text", text: `Recording from tool result ${message.toolCallId}:` },

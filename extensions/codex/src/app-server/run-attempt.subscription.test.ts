@@ -17,7 +17,6 @@ import {
   isCodexAppServerLiveThreadClaimed,
 } from "./client-runtime.js";
 import { createDynamicToolCall } from "./dynamic-tools.test-support.js";
-import { createCodexTestHostCapabilities } from "./host-capability.test-support.js";
 import { ownCodexInferenceClient } from "./inference-routing.js";
 import { createModelFixture } from "./model-fixture.test-support.js";
 import { codexNativeSubagentMonitorRuntime } from "./native-subagent-monitor.js";
@@ -714,9 +713,9 @@ it.each([
   if (localRead) {
     await fs.mkdir(params.workspaceDir, { recursive: true });
     await fs.writeFile(file, wav);
-    params.hostCapabilities = createCodexTestHostCapabilities({ readAudio: true });
+
     setCodexTestModelSupportsTools(params, true);
-    await bindProductionHarnessHostCapabilitiesForTest(params);
+    await bindProductionHarnessHostCapabilitiesForTest(params, undefined, true);
   }
   let reads = 0;
   const harness = createStartedThreadHarness(
