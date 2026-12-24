@@ -200,6 +200,7 @@ export class EmbeddedAgentSubscribeState {
   currentSourceMessagingToolSentTexts: Array<{ text: string; normalized: string }> = [];
   currentSourceMessagingToolHeldPartial?: string = undefined;
   messagingToolSentTargets: MessagingToolSend[] = [];
+  currentSourceSentMediaDigests = new Map<string, string>();
   messagingToolSentMediaUrls: string[] = [];
   messagingToolSourceReplyPayloads: MessagingToolSourceReplyPayload[] = [];
   messageToolOnlySourceReplyDelivered = false;

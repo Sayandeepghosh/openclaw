@@ -4,6 +4,7 @@ import { getInternalToolResultProvenance } from "../../packages/agent-core/src/i
 import { projectAgentToolActivity } from "../infra/agent-activity-events.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { readAutomationDisplayState } from "../infra/agent-run-registry.automation.js";
+import { copySentMediaDigests, sentMediaDigestsKey } from "../media/sent-media-digests.js";
 import type { PluginHookAfterToolCallEvent } from "../plugins/types.js";
 import { projectProgressCardChannelUpdate } from "../session-cards/progress-card-channel-summary.js";
 import { normalizeAcceptedSessionSpawnResult } from "./accepted-session-spawn.js";
@@ -377,6 +378,11 @@ export async function prepareToolExecutionEnd(
   if (didDeliverMessagingResult && sentText.text) {
     ctx.state.messagingToolSentTexts.push(sentText.text);
     ctx.trimMessagingToolSent();
+  }
+  if (deliveredToCurrentRoute && !messageDelivery?.partialDelivery) {
+    for (const [file, digest] of copySentMediaDigests(messageDelivery)[sentMediaDigestsKey] ?? []) {
+      ctx.state.currentSourceSentMediaDigests.set(file, digest);
+    }
   }
   const post = getProgressPost(messageDelivery);
   if (didDeliverMessagingResult && confirmedMessageTarget) {

@@ -38,21 +38,18 @@ function createPresentation(
     onPreparedBlockReply?: GetReplyOptions["onPreparedBlockReply"];
     pipeline?: AgentTurnParams["blockReplyPipeline"];
     streaming?: boolean;
-    channel?: string;
-    to?: string;
+    workspaceDir?: string;
   } = {},
 ) {
   const typing = createTypingController({});
   const turn = {
     followupRun: {
-      run: { silentExpected: options.silentExpected === true, messageProvider: options.channel },
+      run: {
+        silentExpected: options.silentExpected === true,
+        workspaceDir: options.workspaceDir ?? "/tmp",
+      },
     },
-    sessionCtx: {
-      agentText: options.conversationContext,
-      Provider: options.channel,
-      OriginatingChannel: options.channel,
-      OriginatingTo: options.to,
-    },
+    sessionCtx: { agentText: options.conversationContext },
     opts: {
       onPartialReply: options.onPartialReply,
       onBlockReply: options.onBlockReply,
@@ -427,31 +424,77 @@ it("keeps media sendable without emitting an empty text preview", async () => {
   expect(presentation.normalizeStreamingText(payload)).toEqual({ text: undefined, skip: false });
 });
 
-it.each(
-  [false, true].flatMap((streaming) =>
-    [
-      { name: "the unchanged file", expected: [] },
-      { name: "a rewritten file", rewrite: true, expected: ["report"] },
-      { name: "a file sent to another chat", to: "channel:C2", expected: ["report"] },
-      { name: "a file whose send failed partway", partial: true, expected: ["report"] },
-      { name: "a new file", answer: "other", expected: ["other"] },
-    ].map((row) => Object.assign({ streaming, to: "channel:C1", answer: "report" }, row)),
-  ) as {
-    streaming: boolean;
-    name: string;
-    to: string;
-    answer: string;
-    rewrite?: true;
-    partial?: true;
-    expected: string[];
-  }[],
-)(
+const earlyFileCases: {
+  name: string;
+  to?: string;
+  answers?: string[];
+  asVoice?: true;
+  rewrite?: true;
+  remove?: true;
+  partial?: true;
+  unhashed?: true;
+  laterTurn?: true;
+  expected: ReplyPayload[];
+}[] = [
+  { name: "the unchanged file", expected: [] },
+  { name: "the unchanged file as a voice message", asVoice: true, expected: [] },
+  { name: "a rewritten file", rewrite: true, expected: [{ mediaUrls: ["report.ogg"] }] },
+  { name: "a deleted file", remove: true, expected: [{ mediaUrls: ["report.ogg"] }] },
+  {
+    name: "a file sent to another chat",
+    to: "channel:C2",
+    expected: [{ mediaUrls: ["report.ogg"] }],
+  },
+  {
+    name: "a file whose send failed partway",
+    partial: true,
+    expected: [{ mediaUrls: ["report.ogg"] }],
+  },
+  {
+    name: "a file sent without a hash",
+    unhashed: true,
+    expected: [{ mediaUrls: ["report.ogg"] }],
+  },
+  {
+    name: "the same file in a later turn",
+    laterTurn: true,
+    expected: [{ mediaUrls: ["report.ogg"] }],
+  },
+  {
+    name: "an explicit reply with the file",
+    answers: ["[[reply_to:other-message]]\nMEDIA:report.ogg"],
+    expected: [{ mediaUrls: ["report.ogg"], replyToId: "other-message" }],
+  },
+  {
+    name: "one sent and one new file with text",
+    answers: ["Both files.\nMEDIA:report.ogg\nMEDIA:other.ogg"],
+    expected: [{ text: "Both files.", mediaUrls: ["other.ogg"] }],
+  },
+  {
+    name: "new files before and after the sent file",
+    answers: ["MEDIA:other.ogg", "MEDIA:report.ogg", "MEDIA:last.ogg"],
+    expected: [{ mediaUrls: ["other.ogg"] }, { mediaUrls: ["last.ogg"] }],
+  },
+];
+
+it.each([false, true].flatMap((streaming) => earlyFileCases.map((row) => ({ streaming, ...row }))))(
   "early delivery after the message tool sent a file: $name, streaming=$streaming",
-  async ({ streaming, to, answer, rewrite, partial, expected }) => {
+  async ({
+    streaming,
+    to = "channel:C1",
+    answers = ["MEDIA:report.ogg"],
+    asVoice,
+    rewrite,
+    remove,
+    partial,
+    unhashed,
+    laterTurn,
+    expected,
+  }) => {
     await withTempDir("openclaw-early-file-", async (dir) => {
-      const file = (name: string) => path.join(dir, `${name}.txt`);
-      await fs.writeFile(file("report"), "first");
-      await fs.writeFile(file("other"), "other");
+      const inDir = (text: string) => text.replace(/\w+\.ogg/g, (name) => path.join(dir, name));
+      const report = inDir("report.ogg");
+      await fs.writeFile(report, "first");
       const delivered: ReplyPayload[] = [];
       const onBlockReply = (payload: ReplyPayload) => {
         delivered.push(payload);
@@ -461,48 +504,67 @@ it.each(
         onBlockReply,
         pipeline,
         streaming,
-        channel: "slack",
-        to: "channel:C1",
+        workspaceDir: dir,
       });
-      const { emit, session, subscription } = createSubscribedSessionHarness({
-        runId: "early-file",
-        onBlockReply: presentation.blockReplyHandler,
-        blockReplyBreak: "message_end",
-        messageChannel: "slack",
-        currentChannelId: "C1",
-        currentMessagingTarget: "channel:C1",
-      });
+      const createTurn = () =>
+        createSubscribedSessionHarness({
+          runId: "early-file",
+          sessionKey: "agent:main:slack:channel:c1",
+          onBlockReply: presentation.blockReplyHandler,
+          blockReplyBreak: "message_end",
+          messageChannel: "slack",
+          currentChannelId: "channel:C1",
+          currentMessagingTarget: "channel:C1",
+        });
+      let turn = createTurn();
       const tool = { toolName: "message", toolCallId: "send" };
-      emit({
+      turn.emit({
         type: "tool_execution_start",
         ...tool,
-        args: { action: "send", to, media: file("report"), final: false },
+        args: { action: "send", to, media: report, final: false, asVoice },
       });
       const details = {
         messageDelivery: {
           status: "settled",
           partialDelivery: partial === true,
           createdThreadIds: [],
-          [sentMediaDigestsKey]: new Map([[file("report"), `5:${sha256Hex("first")}`]]),
+          ...(unhashed
+            ? {}
+            : { [sentMediaDigestsKey]: new Map([[report, `5:${sha256Hex("first")}`]]) }),
         },
       };
-      recordEmbeddedToolReceipt(session.sessionManager, tool.toolCallId, details, true);
-      emit({
+      recordEmbeddedToolReceipt(turn.session.sessionManager, tool.toolCallId, details, true);
+      turn.emit({
         type: "tool_execution_end",
         ...tool,
         isError: false,
         result: { content: [], details },
       });
-      await vi.waitFor(() => expect(subscription.getMessagingToolSentTargets()).toHaveLength(1));
+      await vi.waitFor(() =>
+        expect(turn.subscription.getMessagingToolSentTargets()).toHaveLength(1),
+      );
       if (rewrite) {
-        await fs.writeFile(file("report"), "second");
+        await fs.writeFile(report, "newer");
       }
-      emitMessageStartAndEndForAssistantText({ emit, text: `MEDIA:${file(answer)}` });
-      await subscription.waitForPendingEvents();
+      if (remove) {
+        await fs.rm(report);
+      }
+      if (laterTurn) {
+        turn = createTurn();
+      }
+      for (const answer of answers) {
+        const text = `${asVoice ? "[[audio_as_voice]]\n" : ""}${inDir(answer)}`;
+        emitMessageStartAndEndForAssistantText({ emit: turn.emit, text });
+      }
+      turn.emit({ type: "agent_end" });
+      await turn.subscription.waitForPendingEvents();
       await pipeline?.flush({ force: true });
       pipeline?.stop();
       presentation.typing.cleanup();
-      expect(delivered.flatMap((payload) => payload.mediaUrls ?? [])).toEqual(expected.map(file));
+      expect(delivered).toHaveLength(expected.length);
+      expect(delivered).toMatchObject(
+        expected.map((payload) => ({ ...payload, mediaUrls: payload.mediaUrls?.map(inDir) })),
+      );
     });
   },
 );

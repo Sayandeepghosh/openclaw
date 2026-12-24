@@ -399,6 +399,10 @@ export function createReplyDelivery({ params, state, log }: ReplyDeliveryParams)
       return;
     }
     const assistantMessageIndex = getReplyPayloadMetadata(payload)?.assistantMessageIndex;
+    if (payload.mediaUrls?.length && state.currentSourceSentMediaDigests.size > 0) {
+      const sentMediaDigests = new Map(state.currentSourceSentMediaDigests);
+      setReplyPayloadMetadata(payload, { sentMediaDigests });
+    }
     runBestEffortCallback({
       callback: () =>
         assistantMessageIndex === undefined

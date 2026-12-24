@@ -278,6 +278,12 @@ describe("resolveFollowupDeliveryDecision", () => {
       outcome: "reply",
     },
     { name: "an empty reply after a failed send", failed: true, outcome: "missing" },
+    {
+      name: "nothing after a sent file",
+      media: ["https://example.com/a.pdf"],
+      unanswered: true,
+      outcome: "missing",
+    },
   ] as {
     name: string;
     media?: string[];
@@ -285,12 +291,13 @@ describe("resolveFollowupDeliveryDecision", () => {
     caption?: string;
     partial?: true;
     failed?: true;
+    unanswered?: true;
     steer?: true;
     stateless?: true;
     outcome: string;
   }[])(
     "settles a queued reply that repeats $name as $outcome",
-    async ({ media, text, caption = text, partial, failed, steer, stateless, outcome }) => {
+    async ({ media, text, caption = text, partial, failed, unanswered, steer, stateless, outcome }) => {
       const execution = createSettledExecution(text ?? "");
       Object.assign(execution.outcome.result, {
         sourceReplyDeliveryState: stateless ? undefined : "missing",
@@ -300,7 +307,7 @@ describe("resolveFollowupDeliveryDecision", () => {
           ? []
           : [{ ...sourceReplyTarget, text: caption, mediaUrls: media, partialDelivery: partial }],
       });
-      const payloads = text || media ? [{ text, mediaUrls: media }] : [];
+      const payloads = !unanswered && (text || media) ? [{ text, mediaUrls: media }] : [];
       const turn = createTurn();
       if (steer) {
         noteReplyOperationSteeredUserInput(turn.operation);

@@ -16,7 +16,7 @@ import { normalizeAnyChannelId } from "../../channels/registry.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { hasReplyPayloadContent } from "../../interactive/payload.js";
 import { normalizeMediaReferenceForComparison } from "../../media/media-reference-comparison.js";
-import { findRewrittenSentMedia } from "../../media/sent-media-digests.js";
+import { findRewrittenSentMedia, matchesSentMediaDigest } from "../../media/sent-media-digests.js";
 import {
   channelRouteTargetsMatchExact,
   stringifyRouteThreadId,
@@ -103,6 +103,9 @@ export function filterMessagingToolMediaDuplicates(params: {
       ...payload,
       mediaUrl: nextMediaUrl,
       mediaUrls: nextMediaUrls?.length ? nextMediaUrls : undefined,
+      attachments: payload.attachments?.filter(
+        (_, at) => !sentSet.has(normalizeMediaReferenceForComparison(mediaUrls?.[at] ?? "")),
+      ),
       ...(payload.audioAsVoice === true && !nextMediaUrl && !nextMediaUrls?.length
         ? { audioAsVoice: undefined }
         : {}),
@@ -112,6 +115,18 @@ export function filterMessagingToolMediaDuplicates(params: {
   }
 
   return nextPayloads ?? payloads;
+}
+
+export async function omitUnchangedSentMedia(payload: ReplyPayload, workspaceDir: string) {
+  const digests = getReplyPayloadMetadata(payload)?.sentMediaDigests;
+  const sentMediaUrls: string[] = [];
+  for (const url of (!hasExplicitReplyTarget(payload) && digests && payload.mediaUrls) || []) {
+    const file = path.resolve(workspaceDir, normalizeMediaReferenceForComparison(url));
+    if (await matchesSentMediaDigest(file, digests?.get(file))) {
+      sentMediaUrls.push(url);
+    }
+  }
+  return filterMessagingToolMediaDuplicates({ payloads: [payload], sentMediaUrls })[0] ?? payload;
 }
 
 export function hasEnabledDeliveryOperation(payload: ReplyPayload): boolean {
@@ -337,7 +352,7 @@ export function filterMessagingToolReplyPayload(
     const payloads = filterMessagingToolMediaDuplicates({
       payloads: [params.payload],
       sentMediaUrls: normalizedSentMediaUrls,
-    });
+    }).filter((payload) => payload === params.payload || hasReplyPayloadContent(payload));
     const remaining =
       sentTexts.length === 0
         ? payloads

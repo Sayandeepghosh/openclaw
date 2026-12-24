@@ -36,3 +36,10 @@ export async function findRewrittenSentMedia(owner: object & SentMediaDigests): 
   }
   return rewritten;
 }
+
+export async function matchesSentMediaDigest(filePath: string, sent = ""): Promise<boolean> {
+  const file = sent && (await fs.stat(filePath).catch(() => undefined));
+  return file && file.isFile()
+    ? sent.endsWith(`:${await sha256File(filePath).catch(() => undefined)}`)
+    : false;
+}

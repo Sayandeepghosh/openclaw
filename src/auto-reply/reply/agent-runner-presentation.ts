@@ -20,6 +20,7 @@ import { resolveOriginMessageProvider } from "./origin-routing.js";
 import { createBlockReplyDeliveryHandler, type DirectBlockDelivery } from "./reply-delivery.js";
 import { createReplyMediaContext } from "./reply-media-paths.js";
 import type { ReplyMediaContext } from "./reply-media-paths.js";
+import { omitUnchangedSentMedia } from "./reply-payloads-dedupe.js";
 import { resolveSessionReplyMessageId } from "./reply-message-id.js";
 import { createReplyToModeFilterForChannel, resolveReplyToMode } from "./reply-threading.js";
 
@@ -195,7 +196,10 @@ export function createAgentTurnPresentation(params: {
           replyThreading: params.turn.replyThreading,
           normalizeStreamingText,
           applyReplyToMode: params.turn.applyReplyToMode,
-          normalizeMediaPaths: params.replyMediaContext.normalizePayload,
+          normalizeMediaPaths: async (payload) =>
+            await params.replyMediaContext.normalizePayload(
+              await omitUnchangedSentMedia(payload, params.turn.followupRun.run.workspaceDir),
+            ),
           typingSignals: params.turn.typingSignals,
           reasoningPayloadsEnabled: params.turn.opts?.reasoningPayloadsEnabled,
           commentaryPayloadsEnabled: params.turn.opts?.commentaryPayloadsEnabled,

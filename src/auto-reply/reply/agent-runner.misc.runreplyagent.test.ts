@@ -790,6 +790,12 @@ describe("runReplyAgent messaging tool dedupe", () => {
       outcome: "reply",
     },
     { name: "an empty reply after a failed send", failed: true, outcome: "missing" },
+    {
+      name: "nothing after a sent file",
+      media: ["https://example.com/a.pdf"],
+      unanswered: true,
+      outcome: "missing",
+    },
   ] as {
     name: string;
     media?: string[];
@@ -797,12 +803,13 @@ describe("runReplyAgent messaging tool dedupe", () => {
     caption?: string;
     partial?: true;
     failed?: true;
+    unanswered?: true;
     steer?: true;
     stateless?: true;
     outcome: string;
   }[])(
     "settles a reply that repeats $name as $outcome",
-    async ({ media, text, caption = text, partial, failed, steer, stateless, outcome }) => {
+    async ({ media, text, caption = text, partial, failed, unanswered, steer, stateless, outcome }) => {
       runEmbeddedAgentMock.mockImplementationOnce(async (params) => {
         if (steer) {
           noteReplyOperationSteeredUserInput(
@@ -810,7 +817,7 @@ describe("runReplyAgent messaging tool dedupe", () => {
           );
         }
         return {
-          payloads: text || media ? [{ text, mediaUrls: media }] : [],
+          payloads: !unanswered && (text || media) ? [{ text, mediaUrls: media }] : [],
           sourceReplyDeliveryState: stateless ? undefined : "missing",
           messagingToolSentTexts: failed || !caption ? [] : [caption],
           messagingToolSentMediaUrls: failed ? [] : (media ?? []),

@@ -286,6 +286,7 @@ export function subscribeEmbeddedAgentSession(input: SubscribeEmbeddedAgentSessi
     messagingToolSentTexts.length = 0;
     state.currentSourceMessagingToolSentTexts.length = 0;
     messagingToolSentTargets.length = 0;
+    state.currentSourceSentMediaDigests.clear();
     messagingToolSentMediaUrls.length = 0;
     state.pendingToolMediaUrls = [];
     state.pendingToolMediaAttachments = [];
